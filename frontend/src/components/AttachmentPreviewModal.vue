@@ -3,7 +3,13 @@
     <div class="preview-modal" @click.stop>
       <header class="preview-header">
         <span>{{ attachment.originalFileName }}</span>
-        <button class="close-btn" @click="close">×</button>
+        <button
+          class="close-btn"
+          @click="close"
+          aria-label="閉じる"
+        >
+          ×
+        </button>
       </header>
 
       <div class="preview-body">
@@ -207,5 +213,27 @@ function close() {
   background: #f0f0f0;
 }
 
+.close-btn {
+  width: 32px;
+  height: 32px;
 
+  border: none;
+  border-radius: 50%;
+
+  background: transparent;
+
+  font-size: 20px;
+  color: #666;
+
+  cursor: pointer;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.close-btn:hover {
+  background: #f1f5f9;
+  color: #111;
+}
 </style>

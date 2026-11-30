@@ -7,9 +7,27 @@
       class="dialog"
       :class="type"
     >
-      <h3>
-        {{ title }}
-      </h3>
+      <div class="dialog-header">
+        <div class="dialog-icon">
+
+          <span v-if="type === 'success'">
+            ✅
+          </span>
+
+          <span v-else-if="type === 'warning'">
+            ⚠️
+          </span>
+
+          <span v-else-if="type === 'error'">
+            ❌
+          </span>
+
+        </div>
+
+        <h3>
+          {{ title }}
+        </h3>
+      </div>
 
       <p>
         {{ message }}
@@ -121,6 +139,32 @@ defineEmits<{
   color: white;
 
   cursor: pointer;
+}
+
+.dialog-header {
+  display: flex;
+  align-items: center;
+
+  gap: 12px;
+
+  margin-bottom: 16px;
+}
+
+.dialog-header h3 {
+  margin: 0;
+
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.dialog-icon {
+  font-size: 32px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  min-width: 40px;
 }
 
 </style>
