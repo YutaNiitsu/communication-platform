@@ -307,4 +307,37 @@ public class WebSocketEventPublisher {
 
         sendToChannel(channelId, payload);
     }
+
+    /**
+     * 未読件数更新通知
+     */
+    public void sendUnreadCountUpdated(
+            Long userId,
+            Long channelId,
+            Long unreadCount
+    ) {
+
+        Map<String, Object> payload =
+                new HashMap<>();
+
+        payload.put(
+                "event",
+                "unread_count_updated"
+        );
+
+        payload.put(
+                "channel_id",
+                channelId
+        );
+
+        payload.put(
+                "unread_count",
+                unreadCount
+        );
+
+        sendToUser(
+                userId,
+                payload
+        );
+    }
 }

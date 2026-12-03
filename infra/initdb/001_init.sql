@@ -144,3 +144,26 @@ CREATE TABLE message_attachments (
     file_size BIGINT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 )
+
+-- ============================
+-- message_reads
+-- ============================
+CREATE TABLE message_reads (
+    user_id BIGINT NOT NULL,
+    channel_id BIGINT NOT NULL,
+    last_read_message_id BIGINT NOT NULL,
+
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (user_id, channel_id),
+
+    FOREIGN KEY (user_id)
+        REFERENCES users(id),
+
+    FOREIGN KEY (channel_id)
+        REFERENCES channels(id),
+
+    FOREIGN KEY (last_read_message_id)
+        REFERENCES messages(id)
+);

@@ -320,5 +320,22 @@ public interface MessageMapper {
     """)
     Optional<MessageEntity> findByRequestId(@Param("requestId") String requestId);
 
-    
+    @Select("""
+        SELECT COUNT(*)
+        FROM messages
+        WHERE channel_id = #{channelId}
+        AND id > #{lastReadMessageId}
+        AND user_id <> #{userId}
+        AND status != 2
+    """)
+    Long countUnreadMessages(
+            @Param("channelId")
+            Long channelId,
+
+            @Param("userId")
+            Long userId,
+
+            @Param("lastReadMessageId")
+            Long lastReadMessageId
+    );
 }

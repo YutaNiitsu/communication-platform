@@ -101,4 +101,16 @@ public interface ChannelMemberMapper {
         WHERE user_id = #{userId}
     """)
     void deleteByUser(Long userId);
+
+    // SELECT: チャンネル参加ユーザーID一覧取得
+    @Select("""
+        SELECT
+            user_id
+        FROM channel_members
+        WHERE channel_id = #{channelId}
+        ORDER BY joined_at ASC
+    """)
+    List<Long> findUserIdsByChannelId(
+            Long channelId
+    );
 }
