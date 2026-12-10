@@ -52,4 +52,16 @@ export const MessageClient = {
     const res = await api.delete(`/messages/${messageId}`)
     return res.data
   },
+
+  async getLatestMessageId(
+    channelId: number
+  ) {
+
+    const res =
+      await api.get(
+        `/channels/${channelId}/latest-message-id`
+      )
+
+    return res.data
+  }
 }

@@ -28,10 +28,24 @@
         @click="selectChannel(channel.id)"
         :class="['channel-item', { 
           'is-active': currentChannelId === channel.id,
-          'is-archived': channel.status === 1 /* 💡 必要に応じてアーカイブ用のスタイルを当てるため */
+          'is-archived': channel.status === 1 /*  必要に応じてアーカイブ用のスタイルを当てるため */
         }]"
       >
         {{ channel.status === 1 ? '🔒' : '#' }} {{ channel.name }}
+        <span
+          v-if="
+            unreadStore.getUnreadCount(
+              channel.id
+            ) > 0
+          "
+          class="channel-badge"
+        >
+          {{
+            unreadStore.getUnreadCount(
+              channel.id
+            )
+          }}
+        </span>
       </li>
     </ul>
 
@@ -46,10 +60,12 @@
 import { ref, computed, onMounted, onUnmounted } from "vue"
 import { useRoute, useRouter } from "vue-router"
 import { useChannelStore } from "@/stores/useChannelStore"
+import { useUnreadStore } from "@/stores/useUnreadStore"
 
 const router = useRouter()
 const route = useRoute()
 const channelStore = useChannelStore()
+const unreadStore = useUnreadStore()
 
 const showArchived = ref(localStorage.getItem("showArchivedChannels") === "true")
 const isKebabOpen = ref(false)

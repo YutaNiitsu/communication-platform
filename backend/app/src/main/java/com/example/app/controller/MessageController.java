@@ -63,4 +63,18 @@ public class MessageController {
     public List<MessageDTO> getReplies(@PathVariable Long messageId) {
         return messageService.getReplies(messageId);
     }
+
+    @GetMapping(
+        "/channels/{channelId}/latest-message-id"
+    )
+    public Long getLatestMessageId(
+            @PathVariable
+            Long channelId
+    ) {
+
+        return messageService
+                .getLatestMessageId(
+                        channelId
+                );
+    }
 }

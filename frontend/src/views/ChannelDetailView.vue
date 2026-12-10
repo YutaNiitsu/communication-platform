@@ -67,8 +67,15 @@
       </ul>
 
       <!-- メッセージ投稿フォーム -->
-      <form v-if="channel.status==0" @submit.prevent="submitMessage" class="channel-detail__form" :style="formStyles">
-        <div class="message-input-wrapper">
+      <MessageComposer
+        v-if="channel.status === 0"
+        :form-styles="formStyles"
+        :current-length="newMessage.length"
+        :max-length="configStore.config!.message.maxLength"
+        @submit="submitMessage"
+      >
+        <template #toolbar>
+
           <div class="markdown-toolbar">
             <button
               type="button"
@@ -152,7 +159,9 @@
             </button>
 
           </div>
+        </template>
 
+        <template #mention-popup>
           <div v-if="showMentionPopup" class="mention-dropdown-menu" ref="mentionDropdownRef">
             <ul class="mention-dropdown__list">
               <li
@@ -166,6 +175,9 @@
               </li>
             </ul>
           </div>
+        </template>
+
+        <template #drop-area>
           <div
             class="drop-area"
             :class="{ dragging: isDragging }"
@@ -187,12 +199,14 @@
               :maxlength="configStore.config!.message.maxLength"
             ></textarea>
           </div>
+        </template>
 
-          <!-- 送信前添付ファイル一覧 -->
+        <!-- 送信前添付ファイル一覧 -->
+        <template #attachments>
           <div v-if="selectedFiles.length > 0" class="pre-attachment-list">
             <div
               v-for="item in selectedFiles"
-              :key="item.name"
+              :key="item.file.name"
               class="pre-attachment-item"
             >
               <!-- 画像はサムネイル -->
@@ -205,7 +219,7 @@
               <!-- PDF / Office / その他は SVG アイコン -->
               <FileTypeIcon
                 v-else
-                :filename="item.name"
+                :filename="item.file.name"
               />
 
               <!-- ファイル名編集用の input -->
@@ -224,9 +238,10 @@
               </button>
             </div>
           </div>
+        </template>
 
-
-          <!-- ＋ボタン（添付・テンプレートメニュー） -->
+        <!-- ＋ボタン（添付・テンプレートメニュー） -->
+        <template #plus-menu>
           <div class="plus-menu-wrapper">
             <button
               type="button"
@@ -275,32 +290,19 @@
             </div>
 
           </div>
-
           <!-- ファイル選択用 input（非表示） -->
-          <input
-            ref="fileInputRef"
-            type="file"
-            multiple
-            class="hidden-file-input"
-            @change="handleFileSelected"
-          />
+            <input
+              ref="fileInputRef"
+              type="file"
+              multiple
+              class="hidden-file-input"
+              @change="handleFileSelected"
+            />
+        </template>
 
-          
+        
 
-          <div class="input-inner-controls">
-            <!-- 文字数カウンター -->
-            <span 
-              class="message-char-counter" 
-              :class="{ 'is-error': newMessage.length > configStore.config!.message.maxLength }"
-            >
-              {{ newMessage.length }} / {{ configStore.config!.message.maxLength }}
-            </span>
-
-          </div>
-        </div>
-
-        <button type="submit" class="btn btn--submit">送信</button>
-      </form>
+      </MessageComposer>
 
     </div>
 
@@ -391,12 +393,17 @@ import { getUserColor } from "@/utils/Color"
 import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { useConfigStore } from "@/stores/useConfigStore"
 import { useAlertDialog } from "@/composables/useAlertDialog"
+import { useUnreadStore } from "@/stores/useUnreadStore"
+import { MessageClient } from "@/clients/MessageClient"
+import { useMessageComposer } from "@/composables/useMessageComposer"
+import { useEmojiReaction } from "@/composables/useEmojiReaction"
+import { useAttachmentUpload } from "@/composables/useAttachmentUpload"
+import { useMentionPopup } from "@/composables/useMentionPopup"
+import MessageComposer from "@/components/MessageComposer.vue"
 
-import { Picker, EmojiIndex } from "emoji-mart-vue-fast/src"
-import data from "emoji-mart-vue-fast/data/apple.json"
 import "emoji-mart-vue-fast/css/emoji-mart.css"
-
-const emojiIndex = new EmojiIndex(data)
+import { Picker }
+  from "emoji-mart-vue-fast/src"
 
 const route = useRoute()
 const router = useRouter()
@@ -408,39 +415,22 @@ const userStore = useUserStore()
 const authStore = useAuthStore()
 const templateStore = useMessageTemplateStore()
 const configStore = useConfigStore()
-
+const unreadStore = useUnreadStore()
 const channelId = computed(() => Number(route.params.id))
 const channel = computed(() => channelStore.currentChannel)
-
-const isMentionMode = ref(false)
-const mentionStartIndex = ref<number | null>(null)
-const mentionEndIndex = ref<number | null>(null)
+const members = computed(() => memberStore.members)
+const allUsers = computed(() => userStore.users)
 
 const channelInitial = computed(() => {
   if (!channel.value || !channel.value.name) return ""
   return channel.value.name.charAt(0).toUpperCase()
 })
 
-const newMessage = ref("")
 const editingMessage = ref<any>(null)
 const editContent = ref("")
 const isNearBottom = ref(true)
 const isLoadingPast = ref(false)
 const hasMorePastMessages = ref(true)
-
-const hoveredUser = ref<any>(null)
-const popupPosition = ref({ top: 0, left: 0 })
-let hideTimeout: any = null
-
-type SelectedMention = {
-  userId: number
-  username: string
-  start: number
-  end: number
-}
-
-const selectedMentions = ref<SelectedMention[]>([])
-const previousMessage = ref("")
 
 const {
   visible,
@@ -453,6 +443,56 @@ const {
   showWarning,
   showError
 } = useAlertDialog()
+
+const {
+  textareaRef,
+  newMessage,
+  previousMessage,
+  selectedMentions,
+  showMentionPopup,
+  mentionCandidates,
+  handleBeforeInput,
+  handleInput,
+  selectMentionUser,
+  handleMentionCursorMove,
+  closeMentionMode
+} = useMessageComposer(allUsers, members)
+
+const {
+  emojiIndex,
+  emojiI18n,
+  activeEmojiMessageId,
+  openEmojiPicker,
+  closeEmojiPicker,
+  toggleReaction,
+  onEmojiSelect
+} = useEmojiReaction(authStore, messageStore, channelId.value)
+
+const {
+  fileInputRef,
+  selectedFiles,
+  sendFiles,
+  isDragging,
+  handleFileSelected,
+  removeSelectedFile,
+  uploadAttachments,
+  onDragOver,
+  onDragEnter,
+  onDragLeave,
+  onDrop,
+  preventDefault,
+  onFileNameInput
+} = useAttachmentUpload()
+
+const {
+  hoveredUser,
+  popupPosition,
+  handleContentMouseOver,
+  handleContentMouseOut,
+  cancelHidePopup,
+  hidePopup,
+  // closePopup
+} = useMentionPopup(allUsers, members)
 
 
 // ==========================================
@@ -474,154 +514,6 @@ const formStyles = computed(() => ({
   '--max-textarea-height': `${maxFormHeight.value}px`,
   '--textarea-max-length': configStore.config?.message?.maxLength || 500
 }))
-
-
-function handleBeforeInput(event: InputEvent) {
-  if (event.isComposing) {
-    return
-  }
-
-  if (
-    event.inputType !== "insertText" ||
-    event.data !== "@"
-  ) {
-    return
-  }
-
-  const textarea = textareaRef.value
-  if (!textarea) return
-
-  const cursorPosition = textarea.selectionStart
-
-  const previousChar =
-    cursorPosition > 0
-      ? newMessage.value.charAt(cursorPosition - 1)
-      : ""
-
-  if (previousChar && /[A-Za-z0-9_.-]/.test(previousChar)) {
-    return
-  }
-
-  isMentionMode.value = true
-  mentionStartIndex.value = cursorPosition
-}
-
-
-function handleContentMouseOver(event: MouseEvent) {
-  const target = (event.target as HTMLElement).closest('.mention-pill')
-  if (target) {
-    if (hideTimeout) clearTimeout(hideTimeout)
-    const username = target.getAttribute('data-username')
-    if (!username) return
-
-    const found = allUsers.value.find((u: any) => u.username === username) ||
-                  memberStore.members.find((m: any) => m.username === username)
-    if (found) {
-      const rect = target.getBoundingClientRect()
-      popupPosition.value = {
-        top: rect.bottom + window.scrollY + 4,
-        left: rect.left + window.scrollX
-      }
-      hoveredUser.value = found
-    }
-  }
-}
-
-function handleContentMouseOut(event: MouseEvent) {
-  const relatedTarget = event.relatedTarget as HTMLElement
-  if (
-    relatedTarget && (
-      relatedTarget.closest('.mention-profile-card') || 
-      relatedTarget.closest('.mention-pill')
-    )
-  ) {
-    return
-  }
-
-  if (hideTimeout) clearTimeout(hideTimeout)
-  hideTimeout = setTimeout(() => {
-    hoveredUser.value = null
-  }, 200)
-}
-
-function cancelHidePopup() {
-  if (hideTimeout) clearTimeout(hideTimeout)
-}
-
-function hidePopup(event: MouseEvent) {
-  const relatedTarget = event.relatedTarget as HTMLElement
-  if (relatedTarget && relatedTarget.closest('.mention-pill')) {
-    return
-  }
-
-  if (hideTimeout) clearTimeout(hideTimeout)
-  hideTimeout = setTimeout(() => {
-    hoveredUser.value = null
-  }, 200)
-}
-
-const activeEmojiMessageId = ref<number | null>(null)
-
-function openEmojiPicker(messageId: number) {
-  activeEmojiMessageId.value = messageId
-}
-
-function closeEmojiPicker() {
-  activeEmojiMessageId.value = null
-}
-
-async function toggleReaction(messageId: number, emoji: string) {
-  if (!authStore.user) return
-  const currentUserId = authStore.user.userId
-
-  const allRawMessages = messageStore.getMessagesByChannel(channelId.value)
-  const targetMsg = allRawMessages.find((m: any) => m.id === messageId)
-  if (!targetMsg) return
-
-  if (!targetMsg.reactions) {
-    targetMsg.reactions = []
-  }
-
-  const existingReaction = targetMsg.reactions.find((r: any) => r.emoji === emoji)
-  const hasReacted = existingReaction && existingReaction.users.includes(currentUserId)
-
-  try {
-    if (hasReacted) {
-      await messageStore.removeReaction(messageId, emoji, currentUserId)
-    } else {
-      await messageStore.addReaction(messageId, emoji, currentUserId)
-    }
-  } catch (e: any) {
-    console.error("リアクションの更新に失敗しました", e)
-    showWarning("リアクション", e.response?.data?.message || "リアクションの処理に失敗しました。")
-  }
-}
-
-async function onEmojiSelect(emoji: any) {
-  if (activeEmojiMessageId.value !== null) {
-    await toggleReaction(activeEmojiMessageId.value, emoji.native)
-    closeEmojiPicker()
-  }
-}
-
-const emojiI18n = {
-  search: '検索',
-  notfound: '絵文字が見つかりません',
-  categories: {
-    search: '検索結果',
-    recent: 'よく使う絵文字',
-    smileys: '顔と感情',
-    people: '人',
-    nature: '動物と自然',
-    foods: '食べ物と飲み物',
-    activity: 'アクティビティ',
-    places: '場所と時間と空',
-    objects: 'オブジェクト',
-    symbols: '記号',
-    flags: '国旗',
-    custom: 'カスタム',
-  },
-}
 
 const activeThreadMessage = ref<any>(null)
 
@@ -669,213 +561,7 @@ async function submitThreadReply(replyContent: string) {
   }
 }
 
-const showMentionPopup = ref(false)
-const mentionCandidates = ref<any[]>([])
 const mentionDropdownRef = ref<HTMLElement | null>(null)
-const allUsers = computed(() => userStore.users)
-
-function syncSelectedMentions(oldText: string, newText: string) {
-  if (oldText === newText || selectedMentions.value.length === 0) return
-
-  let changeStart = 0
-
-  while (
-    changeStart < oldText.length &&
-    changeStart < newText.length &&
-    oldText[changeStart] === newText[changeStart]
-  ) {
-    changeStart++
-  }
-
-  let oldChangeEnd = oldText.length
-  let newChangeEnd = newText.length
-
-  while (
-    oldChangeEnd > changeStart &&
-    newChangeEnd > changeStart &&
-    oldText[oldChangeEnd - 1] === newText[newChangeEnd - 1]
-  ) {
-    oldChangeEnd--
-    newChangeEnd--
-  }
-
-  const removedLength = oldChangeEnd - changeStart
-  const insertedLength = newChangeEnd - changeStart
-  const delta = insertedLength - removedLength
-
-  selectedMentions.value = selectedMentions.value
-    .filter((mention) => {
-      if (removedLength === 0) {
-        const insertedInsideMention =
-          changeStart > mention.start &&
-          changeStart < mention.end
-
-        return !insertedInsideMention
-      }
-
-      const overlapsMention =
-        changeStart < mention.end &&
-        oldChangeEnd > mention.start
-
-      return !overlapsMention
-    })
-    .map((mention) => {
-      if (oldChangeEnd <= mention.start) {
-        return {
-          ...mention,
-          start: mention.start + delta,
-          end: mention.end + delta
-        }
-      }
-
-      return mention
-    })
-}
-
-function handleInput() {
-  autoResize()
-
-  syncSelectedMentions(previousMessage.value, newMessage.value)
-  previousMessage.value = newMessage.value
-  
-  // フォームの高さが変わった直後に最新メッセージが見えるよう一番下へスクロール
-  nextTick(() => {
-    scrollToBottom()
-  })
-
-  if (!isMentionMode.value) {
-    return
-  }
-
-  const textarea = textareaRef.value
-  if (!textarea || mentionStartIndex.value === null) {
-    return
-  }
-
-  const cursorPosition = textarea.selectionStart
-
-  if (cursorPosition <= mentionStartIndex.value) {
-    closeMentionMode()
-    return
-  }
-
-  const query = newMessage.value.substring(
-    mentionStartIndex.value + 1,
-    cursorPosition
-  )
-
-  if (!isValidMentionQuery(query)) {
-    closeMentionMode()
-    return
-  }
-
-  // 現在の検索文字列の終端を保持
-  mentionEndIndex.value = cursorPosition
-
-  updateMentionCandidates(query)
-}
-
-function isValidMentionQuery(query: string): boolean {
-  return /^[\p{L}\p{N}\u3000 _-]*$/u.test(query)
-}
-
-
-function updateMentionCandidates(query: string) {
-  const normalizedQuery = query.toLowerCase()
-
-  const currentMemberIds = new Set(
-    memberStore.members.map((m: any) => String(m.userId))
-  )
-
-  mentionCandidates.value = userStore.users
-    .filter((user) =>
-      user.isActive &&
-      user.username.toLowerCase().includes(normalizedQuery)
-    )
-    .map((user) => ({
-      ...user,
-      isNotMember: !currentMemberIds.has(String(user.userId))
-    }))
-    .sort((a, b) =>
-      Number(a.isNotMember) - Number(b.isNotMember)
-    )
-
-  showMentionPopup.value = true
-}
-
-
-function closeMentionMode() {
-  isMentionMode.value = false
-  mentionStartIndex.value = null
-  mentionEndIndex.value = null
-  showMentionPopup.value = false
-  mentionCandidates.value = []
-}
-
-
-function selectMentionUser(user: any) {
-  const textarea = textareaRef.value
-  if (!textarea || mentionStartIndex.value === null) return
-
-  const cursorPosition = textarea.selectionStart
-  const start = mentionStartIndex.value
-
-  const textBeforeMention = newMessage.value.substring(0, start)
-  const textAfterCursor = newMessage.value.substring(cursorPosition)
-  const mentionText = `@${user.username}`
-
-  newMessage.value =
-    textBeforeMention +
-    mentionText +
-    " " +
-    textAfterCursor
-
-  selectedMentions.value.push({
-    userId: Number(user.userId),
-    username: user.username,
-    start,
-    end: start + mentionText.length
-  })
-
-  previousMessage.value = newMessage.value
-
-  closeMentionMode()
-
-  nextTick(() => {
-    textarea.focus()
-
-    const nextCursorPosition = start + mentionText.length + 1
-    textarea.setSelectionRange(nextCursorPosition, nextCursorPosition)
-
-    autoResize()
-  })
-}
-
-function handleMentionCursorMove() {
-  if (
-    !isMentionMode.value ||
-    mentionStartIndex.value === null ||
-    mentionEndIndex.value === null
-  ) {
-    return
-  }
-
-  const textarea = textareaRef.value
-  if (!textarea) return
-
-  const selectionStart = textarea.selectionStart
-  const selectionEnd = textarea.selectionEnd
-
-  const minPosition = mentionStartIndex.value
-  const maxPosition = mentionEndIndex.value
-
-  if (
-    selectionStart < minPosition ||
-    selectionEnd > maxPosition
-  ) {
-    closeMentionMode()
-  }
-}
 
 
 const channelMessages = computed(() => {
@@ -906,14 +592,13 @@ const channelMessages = computed(() => {
     .reverse()
 })
 
-const members = computed(() => memberStore.members)
+
 const showInfo = ref(false)
 function toggleInfo() {
   showInfo.value = !showInfo.value
 }
 
 const messageList = ref<HTMLElement | null>(null)
-const textareaRef = ref<HTMLTextAreaElement | null>(null)
 
 const activeKebabId = ref<number | null>(null)
 const showTemplateDropdown = ref(false)
@@ -1018,6 +703,17 @@ async function loadChannelData(targetId: number) {
     messageStore.fetchMessages(targetId, configStore.config?.message?.pageRange || 20),
     memberStore.fetchMembers(targetId)
   ])
+
+  const latestMessageId =
+    await MessageClient
+      .getLatestMessageId(
+        channelId.value
+      )
+
+  await unreadStore.markAsRead(
+    channelId.value,
+    latestMessageId
+  )
 
   // v-if="channel" が true になり、DOMが生成されたのを見届けてからイベントを登録
   nextTick(() => {
@@ -1154,9 +850,8 @@ async function submitMessage() {
     }
 
     if (
-      // usage.usagePercent >=
-      // configStore.config!.storage.warnThresholdPercent
-      true // ※テスト用に常に警告を出す
+      usage.usagePercent >=
+      configStore.config!.storage.warnThresholdPercent
     ) {
       const result = await showWarning(
         "ストレージ使用率警告",
@@ -1178,7 +873,7 @@ async function submitMessage() {
 
   // 送信内容を退避
   const messageText = newMessage.value
-  const files = [...selectedFiles.value]
+  sendFiles.value = [...selectedFiles.value]
 
   // UIをクリア
   newMessage.value = ""
@@ -1196,8 +891,8 @@ async function submitMessage() {
       mentionedUserIds
     )
 
-    if (files.length > 0) {
-      await uploadAttachments(messageId, files)
+    if (sendFiles.value.length > 0) {
+      await uploadAttachments(messageId)
     }
 
     scrollToBottom(true)
@@ -1207,7 +902,7 @@ async function submitMessage() {
 
     // 復元
     newMessage.value = messageText
-    selectedFiles.value = files
+    selectedFiles.value = sendFiles.value
   }
 }
 
@@ -2121,9 +1816,6 @@ async function handleScroll() {
 const showPlusMenu = ref(false)
 const activePlusItem = ref<string | null>(null)
 
-// ファイル選択
-const fileInputRef = ref<HTMLInputElement | null>(null)
-const selectedFiles = ref<any[]>([])
 
 function togglePlusMenu() {
   showPlusMenu.value = !showPlusMenu.value
@@ -2144,233 +1836,4 @@ function selectPlusItem(type: 'file' | 'template') {
 
   togglePlusMenu()
 }
-
-interface SelectedAttachment {
-  file: File
-  baseName: string
-  extension: string
-}
-
-
-function createAttachment(
-  file: File
-): SelectedAttachment {
-
-  const lastDot =
-    file.name.lastIndexOf(".")
-
-  if (lastDot === -1) {
-
-    return {
-      file,
-      baseName: file.name,
-      extension: ""
-    }
-  }
-
-  return {
-    file,
-    baseName: file.name.substring(
-      0,
-      lastDot
-    ),
-    extension: file.name.substring(
-      lastDot
-    )
-  }
-}
-
-// ファイル追加処理
-function addFiles(files: File[]) {
-  // -----------------------------
-  // 添付数チェック（最大10個）
-  // -----------------------------
-  const MAX_FILE_COUNT = 10
-
-  if (
-    selectedFiles.value.length + files.length >
-    MAX_FILE_COUNT
-  ) {
-    showWarning("ファイル添付", `添付できるファイルは最大${MAX_FILE_COUNT}個までです。`)
-    return
-  }
-
-  for (const file of Array.from(files)) {
-    // -----------------------------
-    // ① 拡張子チェック
-    // -----------------------------
-    const allowedExt = ["pdf", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "webp", "gif", "md", "txt", "zip", "tar.gz"]
-    let ext = file.name.toLowerCase()
-
-    if (ext.endsWith(".tar.gz")) {
-      ext = "tar.gz"
-    } else {
-      ext = ext.split(".").pop()!
-    }
-
-    if (!ext || !allowedExt.includes(ext)) {
-      showError("ファイル添付", `このファイル形式（.${ext}）は添付できません。`)
-      continue
-    }
-
-    // -----------------------------
-    // ② サイズチェック（1ファイル）
-    // -----------------------------
-    const MAX_FILE_SIZE = 30 * 1024 * 1024 // 30MB
-    if (file.size > MAX_FILE_SIZE) {
-      showError("ファイル添付", "1ファイルの上限（30MB）を超えています。")
-      continue
-    }
-
-    // -----------------------------
-    // ③ サイズチェック（合計）
-    // -----------------------------
-    const MAX_TOTAL_SIZE = 150 * 1024 * 1024 // 150MB
-    const currentTotal = selectedFiles.value.reduce((sum, f) => sum + f.file.size, 0)
-
-    if (currentTotal + file.size > MAX_TOTAL_SIZE) {
-      showError("ファイル添付", "添付ファイルの合計サイズが上限（150MB）を超えています。")
-      continue
-    }
-
-    // -----------------------------
-    // ④ 添付ファイルリストに追加
-    // -----------------------------
-    const attachment = createAttachment(file)
-    selectedFiles.value.push({
-      file: file,
-      baseName: attachment.baseName,
-      extension: attachment.extension,
-      previewUrl: file.type.startsWith("image/")
-        ? URL.createObjectURL(file)
-        : null
-    })
-  }
-}
-
-function handleFileSelected(e: Event) {
-  const files = (e.target as HTMLInputElement).files
-  if (!files || files.length === 0) return
-  
-  addFiles(Array.from(files))
-  
-  ;(e.target as HTMLInputElement).value = ""
-  showPlusMenu.value = false
-  activePlusItem.value = null
-}
-
-
-function removeSelectedFile(target: any) {
-  selectedFiles.value = selectedFiles.value.filter(f => f !== target)
-}
-
-async function uploadAttachments(
-  messageId: number,
-  files: typeof selectedFiles.value
-) {
-  for (const item of files) {
-    try {
-      await messageStore.uploadAttachment(
-        messageId,
-        item
-      )
-    } catch (err) {
-      console.error(
-        "添付ファイルアップロード失敗:",
-        item.file.name,
-        err
-      )
-      showError("ファイル添付", "添付ファイルのアップロードに失敗しました。")
-    }
-  }
-}
-
-const isDragging = ref(false)
-
-function onDragOver(event: DragEvent) {
-  event.preventDefault()
-}
-
-function onDragEnter(event: DragEvent) {
-  event.preventDefault()
-
-  isDragging.value = true
-}
-
-function onDragLeave(event: DragEvent) {
-  event.preventDefault()
-
-  isDragging.value = false
-}
-
-function onDrop(event: DragEvent) {
-
-  event.preventDefault()
-
-  isDragging.value = false
-
-  const items =
-    event.dataTransfer?.items
-
-  if (!items) {
-    return
-  }
-
-  for (const item of items) {
-
-    const entry =
-      (item as any)
-        .webkitGetAsEntry?.()
-
-    if (entry?.isDirectory) {
-
-      showError(
-        "フォルダは添付できません",
-        "ファイルを選択してください。"
-      )
-
-      return
-    }
-  }
-
-  const files =
-    Array.from(
-      event.dataTransfer.files
-    )
-
-  addFiles(files)
-}
-
-function preventDefault(
-  event: DragEvent
-) {
-  event.preventDefault()
-}
-
-function sanitizeFileName(
-  value: string
-): string {
-
-  return value
-    .replace(
-      /[\\/:*?"<>|]/g,
-      ""
-    )
-    .replace(/\s+/g, " ")
-    .trim()
-}
-
-function onFileNameInput(
-  event: Event,
-  attachment: SelectedAttachment
-) {
-
-  attachment.baseName =
-    sanitizeFileName(
-      (event.target as HTMLInputElement)
-        .value
-    )
-}
-
-
 </script>

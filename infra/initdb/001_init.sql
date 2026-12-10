@@ -143,7 +143,7 @@ CREATE TABLE message_attachments (
     file_type VARCHAR(50) NOT NULL,
     file_size BIGINT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-)
+);
 
 -- ============================
 -- message_reads

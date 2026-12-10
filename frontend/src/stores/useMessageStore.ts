@@ -3,9 +3,11 @@ import { defineStore } from "pinia"
 import { MessageClient } from "@/clients/MessageClient"
 import { ReactionClient } from "@/clients/ReactionClient"
 import { AttachmentClient } from "@/clients/AttachmentClient"
+import { useUnreadStore } from "@/stores/useUnreadStore"
 import type { Attachment } from "@/types/Attachment"
 import type { Message, Reaction } from "@/types/Message"
 
+const unreadStore = useUnreadStore()
 
 
 export const useMessageStore = defineStore("message", {
@@ -298,6 +300,7 @@ export const useMessageStore = defineStore("message", {
 
     async uploadAttachment(messageId: number, file: any) {
 
+      console.log("Uploading attachment for messageId:", messageId, "file:", file)
       
       const res = await AttachmentClient.upload(messageId, file)
 
@@ -508,6 +511,16 @@ export const useMessageStore = defineStore("message", {
         // --- 再描画保証 ---
         targetMsg.attachments = [...targetMsg.attachments]
         this.messages = [...this.messages]
+      }
+
+      if (eventType === "unread_count_updated") {
+        unreadStore.updateUnreadCount(
+
+          payload.channel_id,
+
+          payload.unread_count
+
+        )
       }
 
 

@@ -499,6 +499,15 @@ public class MessageService{
             .toList();
     }
 
+    public Long getLatestMessageId(
+		Long channelId
+	) {
+	return messageMapper
+		.findLatestMessageId(
+		channelId
+		);
+	}
+
 
     // --- DTO 変換 ---
     private MessageDTO toResponse(MessageEntity m) {

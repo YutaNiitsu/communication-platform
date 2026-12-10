@@ -338,4 +338,18 @@ public interface MessageMapper {
             @Param("lastReadMessageId")
             Long lastReadMessageId
     );
+
+    @Select("""
+        SELECT
+            COALESCE(
+                MAX(id),
+                0
+            )
+        FROM messages
+        WHERE channel_id = #{channelId}
+        AND status != 2
+    """)
+    Long findLatestMessageId(
+            Long channelId
+    );
 }
