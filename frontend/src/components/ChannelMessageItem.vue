@@ -109,6 +109,37 @@
       </div>
 
     </div>
+    <div
+      v-if="
+        message.readUsers?.length
+      "
+      class="message-read-status"
+    >
+
+      既読
+      {{
+        message.readUsers.length
+      }}
+
+      <div
+        class="read-users-tooltip"
+      >
+
+        <div
+          v-for="
+            user
+            in message.readUsers
+          "
+          :key="user.userId"
+        >
+          {{
+            user.username
+          }}
+        </div>
+
+      </div>
+
+    </div>
   </li>
   <AttachmentInfoDialog
     v-if="

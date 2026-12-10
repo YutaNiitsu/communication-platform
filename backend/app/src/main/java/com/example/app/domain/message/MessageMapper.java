@@ -352,4 +352,19 @@ public interface MessageMapper {
     Long findLatestMessageId(
             Long channelId
     );
+
+    @Select("""
+        SELECT COUNT(*)
+        FROM messages reply
+        INNER JOIN messages parent
+            ON reply.reply_to_message_id = parent.id
+        WHERE parent.user_id = #{userId}
+        AND reply.channel_id = #{channelId}
+        AND reply.id > #{lastReadMessageId}
+    """)
+    long countUnreadReplies(
+            @Param("userId") Long userId,
+            @Param("channelId") Long channelId,
+            @Param("lastReadMessageId") Long lastReadMessageId
+    );
 }

@@ -23,6 +23,7 @@ import com.example.app.dto.message.MessageDTO;
 import com.example.app.dto.message.MessageSummaryDTO;
 import com.example.app.dto.sync.*;
 import com.example.app.websocket.WebSocketEventPublisher;
+import com.example.app.domain.messageRead.MessageReadMapper;
 
 import lombok.RequiredArgsConstructor;
 
@@ -36,6 +37,7 @@ public class SyncService {
     private final AttachmentMapper attachmentMapper;
     private final WebSocketEventPublisher eventPublisher;
     private static final Logger appLog = LoggerFactory.getLogger("APP_LOG");
+    private final MessageReadMapper messageReadMapper;
 
     public void sync(Long userId, SyncRequestDTO req) {
 
@@ -73,6 +75,11 @@ public class SyncService {
                             m.getRequestId(),
                             m.getContent(),
                             m.getStatus(),
+                                messageReadMapper.findReadUsers(
+                                        channelId,
+                                        m.getId(),
+                                        m.getUserId()
+                                ),
                             m.getCreatedAt(),
                             m.getUpdatedAt()
                     );

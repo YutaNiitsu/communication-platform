@@ -61,20 +61,20 @@ public class MessageReadController {
     /**
      * 未読線表示用の最終既読位置取得
      */
-    // @GetMapping("/{channelId}/read-state")
-    // public MessageReadStateResponseDTO
-    // getReadState(
+    @GetMapping("/{channelId}/read-state")
+    public MessageReadStateResponseDTO
+    getReadState(
 
-    //         @PathVariable
-    //         Long channelId,
+            @PathVariable
+            Long channelId,
 
-    //         HttpServletRequest httpRequest
-    // ) {
+            HttpServletRequest httpRequest
+    ) {
 
-    //     return messageReadService
-    //             .getReadState(
-    //                     channelId,
-    //                     httpRequest
-    //             );
-    // }
+        return messageReadService
+                .getReadState(
+                        channelId,
+                        httpRequest
+                );
+    }
 }

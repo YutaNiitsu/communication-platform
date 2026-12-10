@@ -1,8 +1,8 @@
 export interface MessageReadState {
 
-  channel_id: number
+  channelId: number
 
-  last_read_message_id:
+  lastReadMessageId:
     number
 
 }

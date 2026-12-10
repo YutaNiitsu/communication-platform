@@ -94,7 +94,8 @@ export const useMessageStore = defineStore("message", {
             createdAt: m.createdAt ?? m.created_at,
             updatedAt: m.updatedAt ?? m.updated_at ?? null,
             reactions: reactions,
-            attachments: attachments
+            attachments: attachments,
+            readUsers: m.readUsers ?? m.read_users ?? []
           }
         })
       )
@@ -108,9 +109,9 @@ export const useMessageStore = defineStore("message", {
       return serverHasMore
     },
 
-    async fetchMessages(channelId: number, range: number = 20) {
+    async fetchMessages(channelId: number, messageId?: number, range: number = 20) {
       // 最新のrange件だけ取得
-      const res = await MessageClient.getMessages(channelId, undefined, range)
+      const res = await MessageClient.getMessages(channelId, messageId, range)
 
       // APIレスポンスから「messages」配列を安全に取り出す（無い場合は空配列にする）
       const rawMessagesArray = (res && Array.isArray(res.messages)) ? res.messages : [];
@@ -157,7 +158,8 @@ export const useMessageStore = defineStore("message", {
             createdAt: m.createdAt ?? m.created_at,
             updatedAt: m.updatedAt ?? m.updated_at ?? null,
             reactions: reactions,
-            attachments: attachments
+            attachments: attachments,
+            readUsers: m.readUsers ?? m.read_users ?? []
           }
         })
       )
@@ -387,7 +389,8 @@ export const useMessageStore = defineStore("message", {
               createdAt: m.createdAt ?? m.created_at,
               updatedAt: m.updatedAt ?? m.updated_at ?? null,
               reactions: reactions,
-              attachments: []
+              attachments: [],
+              readUsers: m.readUsers ?? m.read_users ?? []
             })
           }
         }
@@ -438,6 +441,7 @@ export const useMessageStore = defineStore("message", {
             reactions: [],
             attachments: []
           })
+          
         }
       }
 
@@ -514,15 +518,14 @@ export const useMessageStore = defineStore("message", {
       }
 
       if (eventType === "unread_count_updated") {
-        unreadStore.updateUnreadCount(
-
+        unreadStore.updateUnreadInfo(
           payload.channel_id,
-
-          payload.unread_count
+          payload.unread_count,
+          payload.has_mention,
+          payload.has_reply
 
         )
       }
-
 
     }
   }

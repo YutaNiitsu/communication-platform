@@ -11,8 +11,10 @@ import com.example.app.domain.messageRead.MessageReadMapper;
 import com.example.app.domain.user.UserEntity;
 import com.example.app.dto.messageRead.ChannelUnreadCountDTO;
 import com.example.app.dto.messageRead.MessageReadRequestDTO;
+import com.example.app.dto.messageRead.MessageReadStateResponseDTO;
 import com.example.app.security.AuthUtil;
 import com.example.app.websocket.WebSocketEventPublisher;
+import com.example.app.domain.mention.MessageMentionMapper;
 
 import org.springframework.stereotype.Service;
 
@@ -35,6 +37,8 @@ public class MessageReadService {
     private final AuthUtil authUtil;
 
     private final WebSocketEventPublisher eventPublisher;
+
+	private final MessageMentionMapper messageMentionMapper;
 
     /**
      * 既読更新
@@ -84,7 +88,9 @@ public class MessageReadService {
                 .sendUnreadCountUpdated(
                         user.getId(),
                         channelId,
-                        unreadCount
+                        unreadCount,
+                        false,
+                        false
                 );
     }
 
@@ -117,11 +123,41 @@ public class MessageReadService {
                                     user.getId(),
                                     channel.getId()
                             );
+					
+					Long lastReadMessageId =
+                    	messageReadMapper
+                            .findByUserIdAndChannelId(
+                                    user.getId(),
+                                    channel.getId()
+                            )
+                            .map(
+                                    MessageReadEntity::getLastReadMessageId
+                            )
+                            .orElse(0L);
+
+					boolean hasMention =
+						messageMentionMapper
+                            .countUnreadMentions(
+                                    user.getId(),
+                                    channel.getId(),
+                                    lastReadMessageId
+                            ) > 0;
+
+					boolean hasReply =
+						messageMapper
+							.countUnreadReplies(
+									user.getId(),
+									channel.getId(),
+									lastReadMessageId
+							) > 0;
+						
 
                     result.add(
                             new ChannelUnreadCountDTO(
                                     channel.getId(),
-                                    count
+                                    count,
+                                    hasMention,
+                                    hasReply
                             )
                     );
                 });
@@ -160,40 +196,93 @@ public class MessageReadService {
                 );
     }
 
-    /**
-     * メッセージ作成時の未読通知
-     */
+	
     public void notifyUnreadCount(
-            Long channelId,
-            Long senderUserId
-    ) {
+        Long channelId,
+        Long senderUserId,
+        List<Long> mentionedUserIds,
+        Long replyToMessageUserId
+	) {
 
-        List<Long> memberIds =
-                channelMemberMapper
-                        .findUserIdsByChannelId(
+		List<Long> memberIds =
+			channelMemberMapper
+					.findUserIdsByChannelId(
+							channelId
+					);
+
+		for (Long userId : memberIds) {
+
+			if (userId.equals(
+					senderUserId
+			)) {
+			continue;
+			}
+
+			Long unreadCount =
+					countUnreadMessages(
+							userId,
+							channelId
+					);
+
+			boolean hasMention =
+					mentionedUserIds != null
+					&&
+					mentionedUserIds.contains(
+							userId
+					);
+
+			boolean hasReply =
+					replyToMessageUserId != null
+					&&
+					replyToMessageUserId.equals(
+							userId
+					);
+
+			eventPublisher
+					.sendUnreadCountUpdated(
+							userId,
+							channelId,
+							unreadCount,
+							hasMention,
+							hasReply
+					);
+		}
+	}
+
+    public MessageReadStateResponseDTO
+        getReadState(
+                Long channelId,
+                HttpServletRequest httpRequest
+        ) {
+
+        String token =
+                authUtil.getTokenFromCookie(
+                        httpRequest
+                );
+
+        UserEntity user =
+                authUtil.getUserFromToken(
+                        token
+                );
+
+        Optional<MessageReadEntity>
+                readState =
+                messageReadMapper
+                        .findByUserIdAndChannelId(
+                                user.getId(),
                                 channelId
                         );
 
-        for (Long userId : memberIds) {
+        Long lastReadMessageId =
+                readState
+                        .map(
+                                MessageReadEntity::getLastReadMessageId
+                        )
+                        .orElse(0L);
 
-            if (userId.equals(
-                    senderUserId
-            )) {
-                continue;
-            }
-
-            Long unreadCount =
-                    countUnreadMessages(
-                            userId,
-                            channelId
-                    );
-
-            eventPublisher
-                    .sendUnreadCountUpdated(
-                            userId,
-                            channelId,
-                            unreadCount
-                    );
-        }
+        return new MessageReadStateResponseDTO(
+                channelId,
+                lastReadMessageId
+        );
     }
 }

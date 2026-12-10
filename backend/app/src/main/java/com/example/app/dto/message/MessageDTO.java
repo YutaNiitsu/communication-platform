@@ -1,7 +1,9 @@
 package com.example.app.dto.message;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
+import com.example.app.dto.messageRead.ReadUserDTO;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 public record MessageDTO(
@@ -15,6 +17,7 @@ public record MessageDTO(
         String requestId,
         String content,
         int status, // 0: アクティブ, 1: アーカイブ, 2: 削除
+        List<ReadUserDTO> readUsers,
         @JsonProperty("created_at")
         LocalDateTime createdAt,
         @JsonProperty("updated_at")

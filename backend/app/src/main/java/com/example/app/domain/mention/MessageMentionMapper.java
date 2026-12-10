@@ -100,4 +100,22 @@ public interface MessageMentionMapper {
         WHERE mentioned_user_id = #{mentionedUserId}
     """)
     void deleteByMentionedUserId(Long mentionedUserId);
+
+    /**
+     * ユーザーが未読のメンションを持っているか
+     */
+    @Select("""
+        SELECT COUNT(*)
+        FROM message_mentions mm
+        INNER JOIN messages m
+            ON mm.message_id = m.id
+        WHERE mm.mentioned_user_id = #{userId}
+        AND m.channel_id = #{channelId}
+        AND m.id > #{lastReadMessageId}
+    """)
+    long countUnreadMentions(
+            @Param("userId") Long userId,
+            @Param("channelId") Long channelId,
+            @Param("lastReadMessageId") Long lastReadMessageId
+    );
 }

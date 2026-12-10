@@ -1,7 +1,7 @@
 export interface ChannelUnreadCount {
 
-  channel_id: number
+  channelId: number
 
-  unread_count: number
+  unreadCount: number
 
 }

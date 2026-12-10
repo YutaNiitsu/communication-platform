@@ -168,13 +168,15 @@
 }
 
 .channel-item {
+  display: flex;
+  align-items: center;
+
   padding: 8px 16px;
   cursor: pointer;
-  color: #ab9ba8; /* 少しパープルがかった優しいグレー文字 */
+
+  color: #ab9ba8;
   font-size: 0.95rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+
 }
 
 .channel-item:hover {
@@ -192,6 +194,32 @@
   opacity: 0.6;
   font-style: italic;
 }
+
+.channel-name {
+  display: inline-flex;
+  align-items: center;
+}
+
+.channel-badge {
+  margin-left: 4px;
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  min-width: 18px;
+  height: 18px;
+
+  padding: 0 6px;
+
+  border-radius: 10px;
+
+  background: #e5484d;
+  color: white;
+
+  font-size: 11px;
+}
+
 
 /* サイドバー最下部の固定ボタンエリア */
 .sidebar__footer {

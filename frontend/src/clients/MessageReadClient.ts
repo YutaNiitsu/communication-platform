@@ -11,7 +11,7 @@ export const MessageReadClient = {
     channelId: number,
     lastReadMessageId: number
   ) {
-
+    
     const res = await api.post(
       `/channels/${channelId}/read`,
       {

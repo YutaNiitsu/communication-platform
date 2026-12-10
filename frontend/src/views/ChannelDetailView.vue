@@ -400,6 +400,7 @@ import { useEmojiReaction } from "@/composables/useEmojiReaction"
 import { useAttachmentUpload } from "@/composables/useAttachmentUpload"
 import { useMentionPopup } from "@/composables/useMentionPopup"
 import MessageComposer from "@/components/MessageComposer.vue"
+import { MessageReadClient }  from "@/clients/MessageReadClient"
 
 import "emoji-mart-vue-fast/css/emoji-mart.css"
 import { Picker }
@@ -516,6 +517,7 @@ const formStyles = computed(() => ({
 }))
 
 const activeThreadMessage = ref<any>(null)
+const unreadStartMessageId =  ref<number | null>(null)
 
 const threadReplies = computed(() => {
   if (!activeThreadMessage.value) return []
@@ -537,6 +539,16 @@ const threadReplies = computed(() => {
 
 function openThread(message: any) {
   activeThreadMessage.value = message
+  
+  if (unreadStartMessageId.value) {
+
+    unreadStore.markAsRead(
+      channelId.value,
+      unreadStartMessageId.value,
+      true,
+      true
+    )
+  }
 }
 
 function closeThread() {
@@ -566,6 +578,8 @@ const mentionDropdownRef = ref<HTMLElement | null>(null)
 
 const channelMessages = computed(() => {
   const rawMessages = messageStore.getMessagesByChannel(channelId.value)
+
+  console.log("channelMessages computed", rawMessages)
   
   const membersMap = new Map(memberStore.members.map((m: any) => [Number(m.userId), m.username]))
   const allUsersMap = new Map(allUsers.value.map((u: any) => [Number(u.userId), u.username]))
@@ -687,46 +701,133 @@ function closeKebab() {
   activeKebabId.value = null
 }
 
-async function loadChannelData(targetId: number) {
-  if (channelStore.channels.length === 0) {
+async function loadChannelData(
+  targetId: number
+) {
+
+  if (
+    channelStore.channels.length === 0
+  ) {
+
     await channelStore.fetchChannels()
+
   }
-  const ch = await channelStore.fetchChannelById(targetId)
-  if (!ch) return
 
-  channelStore.setCurrentChannel(ch)
-
-  hasMorePastMessages.value = true
-  isLoadingPast.value = false
-
-  await Promise.all([
-    messageStore.fetchMessages(targetId, configStore.config?.message?.pageRange || 20),
-    memberStore.fetchMembers(targetId)
-  ])
-
-  const latestMessageId =
-    await MessageClient
-      .getLatestMessageId(
-        channelId.value
+  const ch =
+    await channelStore
+      .fetchChannelById(
+        targetId
       )
 
-  await unreadStore.markAsRead(
-    channelId.value,
-    latestMessageId
+  if (!ch) return
+
+  channelStore.setCurrentChannel(
+    ch
   )
 
-  // v-if="channel" が true になり、DOMが生成されたのを見届けてからイベントを登録
-  nextTick(() => {
+  hasMorePastMessages.value = true
+
+  isLoadingPast.value = false
+
+  console.log("loadChannelData")
+
+  await Promise.all([
+
+    messageStore.fetchMessages(
+      targetId,
+      undefined,
+      configStore.config?.message?.pageRange
+        || 20
+    ),
+
+    memberStore.fetchMembers(
+      targetId
+    )
+
+  ])
+
+
+  const readState =
+    await MessageReadClient
+      .getReadState(
+        targetId
+      )
+
+  const unreadMessage =
+    channelMessages.value.find(
+      m =>
+        m.id >
+        readState.lastReadMessageId
+    )
+  
+  console.log(
+    "lastReadMessageId",
+    readState.lastReadMessageId
+  )
+  console.log(
+    "channelMessages",
+    channelMessages.value.length
+  )
+
+  console.log(
+    "unreadMessage",
+    unreadMessage
+  )
+
+  unreadStartMessageId.value =
+    unreadMessage?.id ?? null
+
+  console.log(
+    "unreadStartMessageId",
+    unreadStartMessageId.value
+  )
+  nextTick(async () => {
+
     if (messageList.value) {
-      // 二重登録を防ぐため一度解除してから登録
-      messageList.value.removeEventListener('scroll', handleScroll)
-      messageList.value.addEventListener('scroll', handleScroll)
+
+      messageList.value
+        .removeEventListener(
+          "scroll",
+          handleScroll
+        )
+
+      messageList.value
+        .addEventListener(
+          "scroll",
+          handleScroll
+        )
     }
-    
-    if (!route.query.highlightMessageId) {
-      scrollToBottom(true) // 初回読み込み時は強制的に最下部へ
+
+    if (
+      !route.query
+        .highlightMessageId
+    ) {
+
+      // 未読あり
+      if (
+        unreadStartMessageId.value
+      ) {
+
+        console.log(
+          "call scrollToUnreadPosition"
+        )
+
+        await scrollToUnreadPosition()
+
+      }
+
+      // 未読なし
+      else {
+
+        scrollToBottom(
+          true
+        )
+
+      }
     }
+
   })
+
 }
 
 async function reloadMembers() {
@@ -1810,6 +1911,24 @@ async function handleScroll() {
   const threshold = 50
   const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
   isNearBottom.value = distanceFromBottom <= threshold
+  
+  if (distanceFromBottom <= threshold) {
+    const latestMessageId =
+      await MessageClient
+        .getLatestMessageId(
+          channelId.value
+        )
+      
+    if (latestMessageId) {
+
+      await unreadStore.markAsRead(
+        channelId.value,
+        latestMessageId,
+        true,
+        false
+      )
+    }
+  }
 }
 
 // ＋メニューの状態
@@ -1836,4 +1955,45 @@ function selectPlusItem(type: 'file' | 'template') {
 
   togglePlusMenu()
 }
+
+async function scrollToUnreadPosition() {
+
+  if (
+    !unreadStartMessageId.value
+  ) {
+    return
+  }
+
+  console.log(
+    "unreadStartMessageId",
+    unreadStartMessageId.value
+  )
+
+  await nextTick()
+
+  const target =
+    document.querySelector(
+      `[data-message-id="${
+        unreadStartMessageId.value
+      }"]`
+    )
+
+  console.log(
+    "target",
+    target
+  )
+
+  if (!target) {
+    return
+  }
+
+  target.scrollIntoView({
+
+    behavior: "auto",
+
+    block: "center"
+
+  })
+}
+
 </script>

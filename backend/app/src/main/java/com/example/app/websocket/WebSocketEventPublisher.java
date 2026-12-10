@@ -176,9 +176,10 @@ public class WebSocketEventPublisher {
         sendToChannel(channelId, payload);
     }
 
-    public void sendMentionAdded(Long userId, Long messageId, Map<String, Object> mention) {
+    public void sendMentionAdded(Long userId, Long channelId, Long messageId, Map<String, Object> mention) {
         Map<String, Object> payload = new HashMap<>();
         payload.put("event", "mention_created");
+        payload.put("channel_id", channelId);
         payload.put("message_id", messageId);
         payload.put("mention", mention);
 
@@ -314,7 +315,9 @@ public class WebSocketEventPublisher {
     public void sendUnreadCountUpdated(
             Long userId,
             Long channelId,
-            Long unreadCount
+            Long unreadCount,
+            Boolean hasMention,
+            Boolean hasReply
     ) {
 
         Map<String, Object> payload =
@@ -333,6 +336,16 @@ public class WebSocketEventPublisher {
         payload.put(
                 "unread_count",
                 unreadCount
+        );
+
+        payload.put(
+                "has_mention",
+                hasMention
+        );
+
+        payload.put(
+                "has_reply",
+                hasReply
         );
 
         sendToUser(

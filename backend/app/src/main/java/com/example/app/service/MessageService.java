@@ -25,6 +25,8 @@ import com.example.app.exception.ForbiddenException;
 import com.example.app.exception.NotFoundException;
 import com.example.app.security.AuthUtil;
 import com.example.app.websocket.WebSocketEventPublisher;
+import com.example.app.service.MessageReadService;
+import com.example.app.domain.messageRead.MessageReadMapper;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -50,9 +52,11 @@ public class MessageService{
     private final UserMapper userMapper;
     private final AttachmentMapper attachmentMapper;
     private final OperationLogService operationLogService;
+    private final MessageReadService messageReadService;
     private final AuthUtil authUtil;
     private final AppProperties props;
     private static final Logger appLog = LoggerFactory.getLogger("APP_LOG");
+	private final MessageReadMapper messageReadMapper;
 
     // 1. GET /channels/{id}/messages
     public MessageResponseDTO getMessages(Long channelId, Long messageId, Integer range) {
@@ -77,10 +81,20 @@ public class MessageService{
             messages = messageMapper.findByChannel(channelId);
         }
 
-        boolean hasMore = Boolean.TRUE.equals(
-            messageMapper.existsPreviousMessages(channelId, messages.get(messages.size() - 1).getId()
-        	)
-        );
+        boolean hasMore = false;
+
+        if (!messages.isEmpty()) {
+
+            hasMore = Boolean.TRUE.equals(
+                    messageMapper
+                            .existsPreviousMessages(
+                                    channelId,
+                                    messages.get(
+                                            messages.size() - 1
+                                    ).getId()
+                            )
+            );
+        }
 
         List<MessageSummaryDTO> messageSummary = new ArrayList<>();
 
@@ -95,6 +109,11 @@ public class MessageService{
                     m.getRequestId(),
                     m.getContent(),
                     m.getStatus(),
+                    messageReadMapper.findReadUsers(
+						channelId,
+						m.getId(),
+                        m.getUserId()
+					),
                     m.getCreatedAt(),
                     m.getUpdatedAt()
             );
@@ -190,6 +209,7 @@ public class MessageService{
 
         List<String> target = new ArrayList<>();
         Long replyToMessageId = null;
+        Long replyToMessageUserId = null;
 
         MessageEntity message = new MessageEntity();
         message.setChannelId(channelId);
@@ -216,6 +236,8 @@ public class MessageService{
 
             replyToMessageId =
                     message.getReplyToMessageId();
+            replyToMessageUserId =
+                    replyToMessage.getUserId();
         }
 
         try {
@@ -311,6 +333,7 @@ public class MessageService{
 
                 eventPublisher.sendMentionAdded(
                         mention.getMentionedUserId(),
+                        message.getChannelId(),
                         message.getId(),
                         mentionEventData
                 );
@@ -351,6 +374,9 @@ public class MessageService{
                 channelId,
                 eventData
         );
+
+        // 未読数更新通知
+        messageReadService.notifyUnreadCount(channelId, requestUser.getId(), mentionedUserIds, replyToMessageUserId);
 
         // メッセージ作成ログ
         operationLogService.record(
@@ -519,6 +545,11 @@ public class MessageService{
                 m.getRequestId(),
                 m.getContent(),
                 m.getStatus(),
+				messageReadMapper.findReadUsers(
+					m.getChannelId(),
+					m.getId(),
+                    m.getUserId()
+				),
                 m.getCreatedAt(),
                 m.getUpdatedAt()
         );

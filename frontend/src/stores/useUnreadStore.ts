@@ -6,15 +6,8 @@ import { MessageReadClient }
   from "@/clients/MessageReadClient"
 
 import type {
-  ChannelUnreadCount
-} from "@/types/ChannelUnreadCount"
-
-interface UnreadState {
-
-  unreadCounts:
-    Record<number, number>
-
-}
+  ChannelUnreadInfo
+} from "@/types/ChannelUnreadInfo"
 
 export const useUnreadStore =
   defineStore(
@@ -22,23 +15,36 @@ export const useUnreadStore =
 
     {
 
-      state: (): UnreadState => ({
+      state: () => ({
 
-        unreadCounts: {}
+        unreadInfos:
+          {} as Record<
+            number,
+            ChannelUnreadInfo
+          >
 
       }),
 
       getters: {
 
-        getUnreadCount:
+        getUnreadInfo:
           (state) =>
           (channelId: number) => {
 
             return (
-              state.unreadCounts[
+              state.unreadInfos[
                 channelId
-              ] ?? 0
+              ] ?? {
+
+                unreadCount: 0,
+
+                hasMention: false,
+
+                hasReply: false
+
+              }
             )
+
           }
 
       },
@@ -46,57 +52,126 @@ export const useUnreadStore =
       actions: {
 
         /**
-         * 初期ロード
+         * APIロード
          */
         async loadUnreadCounts() {
 
-          const counts:
-            ChannelUnreadCount[] =
+          const counts =
             await MessageReadClient
               .getUnreadCounts()
 
           const map:
-            Record<number, number> = {}
+            Record<
+              number,
+              ChannelUnreadInfo
+            > = {}
 
           for (
             const item
             of counts
           ) {
 
-            map[item.channel_id] =
-              item.unread_count
+            map[
+              item.channelId
+            ] = {
+
+              unreadCount:
+                item.unreadCount,
+
+              hasMention:
+                item.hasMention ??
+                false,
+
+              hasReply:
+                item.hasReply ??
+                false
+
+            }
+
           }
 
-          this.unreadCounts =
+          this.unreadInfos =
             map
+
         },
 
         /**
-         * WebSocket更新
+         * メッセージ受信
          */
-        updateUnreadCount(
+        updateUnreadInfo(
 
           channelId: number,
 
-          unreadCount: number
+          unreadCount: number,
+
+          hasMention:  boolean = false,
+
+          hasReply:  boolean = false
 
         ) {
 
-          this.unreadCounts[
-            channelId
-          ] = unreadCount
+          this.unreadInfos[channelId] = {
+
+            unreadCount,
+
+            hasMention,
+
+            hasReply
+
+          }
+
+        },
+
+        /**
+         * メンション通知
+         */
+        markMention(
+          channelId: number
+        ) {
+
+          const current =
+            this.unreadInfos[
+              channelId
+            ]
+
+          if (!current) {
+            return
+          }
+
+          current.hasMention =
+            true
+
+        },
+
+        /**
+         * 返信通知
+         */
+        markReply(
+          channelId: number
+        ) {
+
+          const current =
+            this.unreadInfos[
+              channelId
+            ]
+
+          if (!current) {
+            return
+          }
+
+          current.hasReply =
+            true
+
         },
 
         /**
          * 既読更新
          */
         async markAsRead(
-
           channelId: number,
-
-          lastReadMessageId:
-            number
-
+          lastReadMessageId: number,
+          hasMention: boolean = false,
+          hasReply: boolean = false
         ) {
 
           await MessageReadClient
@@ -105,18 +180,13 @@ export const useUnreadStore =
               lastReadMessageId
             )
 
-          this.unreadCounts[
+          this.unreadInfos[
             channelId
-          ] = 0
-        },
-
-        /**
-         * 全削除
-         * ログアウト用
-         */
-        clear() {
-
-          this.unreadCounts = {}
+          ] = {
+            unreadCount: 0,
+            hasMention: hasMention,
+            hasReply: hasReply
+          }
         }
 
       }

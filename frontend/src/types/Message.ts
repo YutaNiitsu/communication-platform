@@ -1,4 +1,5 @@
 import type { Attachment } from "@/types/Attachment"
+import type { ReadUser } from "@/types/ReadUser"
 
 export interface ReactionUser {
   userId: number
@@ -23,4 +24,5 @@ export interface Message {
   deletedFlag?: boolean
   reactions?: Reaction[]
   attachments?: Attachment[]
+  readUsers?: ReadUser[]
 }

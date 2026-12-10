@@ -31,20 +31,56 @@
           'is-archived': channel.status === 1 /*  必要に応じてアーカイブ用のスタイルを当てるため */
         }]"
       >
-        {{ channel.status === 1 ? '🔒' : '#' }} {{ channel.name }}
-        <span
-          v-if="
-            unreadStore.getUnreadCount(
-              channel.id
-            ) > 0
-          "
-          class="channel-badge"
-        >
-          {{
-            unreadStore.getUnreadCount(
-              channel.id
-            )
-          }}
+        <span class="channel-name">
+
+          {{ channel.status === 1 ? '🔒' : '#' }}
+          {{ channel.name }}
+
+          <span
+            v-if="
+              unreadStore
+                .getUnreadInfo(
+                  channel.id
+                )
+                ?.unreadCount > 0
+            "
+            class="channel-badge"
+          >
+
+            <span
+              v-if="
+                unreadStore
+                  .getUnreadInfo(
+                    channel.id
+                  )
+                  ?.hasMention
+              "
+            >
+              @
+            </span>
+
+            <span
+              v-if="
+                unreadStore
+                  .getUnreadInfo(
+                    channel.id
+                  )
+                  ?.hasReply
+              "
+            >
+              ↩
+            </span>
+
+            {{
+              unreadStore
+                .getUnreadInfo(
+                  channel.id
+                )
+                ?.unreadCount
+            }}
+
+          </span>
+
         </span>
       </li>
     </ul>
@@ -84,6 +120,8 @@ onMounted(async () => {
   }
 
   document.addEventListener("click", handleClickOutside)
+
+  await unreadStore.loadUnreadCounts()
 })
 
 onUnmounted(() => {

@@ -8,6 +8,12 @@ public record ChannelUnreadCountDTO(
         Long channelId,
 
         @JsonProperty("unread_count")
-        Long unreadCount
+        Long unreadCount,
+
+        @JsonProperty("has_mention")
+        Boolean hasMention,
+
+        @JsonProperty("has_reply")
+        Boolean hasReply
 
 ) {}
