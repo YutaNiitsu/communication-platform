@@ -52,7 +52,13 @@
           </tbody>
         </table>
       </div>
-
+      <button
+        class="close-btn-2"
+        @click="close"
+        aria-label="閉じる"
+      >
+        閉じる
+      </button>
     </div>
   </div>
 </template>
@@ -168,7 +174,29 @@ function formatSize(
   justify-content: center;
 }
 
+.close-btn-2 {
+  width: 64px;
+  height: 32px;
+  margin: 4px auto;
+
+  background: transparent;
+
+  font-size: 16px;
+  color: #000000;
+
+  cursor: pointer;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .close-btn:hover {
+  background: #f1f5f9;
+  color: #111;
+}
+
+.close-btn-2:hover {
   background: #f1f5f9;
   color: #111;
 }
