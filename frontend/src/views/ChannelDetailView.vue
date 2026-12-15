@@ -401,6 +401,8 @@ import { useAttachmentUpload } from "@/composables/useAttachmentUpload"
 import { useMentionPopup } from "@/composables/useMentionPopup"
 import MessageComposer from "@/components/MessageComposer.vue"
 import { MessageReadClient }  from "@/clients/MessageReadClient"
+import { useMarkdownEditor } from "@/composables/useMarkdownEditor"
+import { useChannelMessages } from "@/composables/useChannelMessages"
 
 import "emoji-mart-vue-fast/css/emoji-mart.css"
 import { Picker }
@@ -429,9 +431,36 @@ const channelInitial = computed(() => {
 
 const editingMessage = ref<any>(null)
 const editContent = ref("")
-const isNearBottom = ref(true)
-const isLoadingPast = ref(false)
-const hasMorePastMessages = ref(true)
+const channelMessages = computed(() => {
+  const rawMessages = messageStore.getMessagesByChannel(channelId.value)
+
+  console.log("channelMessages computed", rawMessages)
+  
+  const membersMap = new Map(memberStore.members.map((m: any) => [Number(m.userId), m.username]))
+  const allUsersMap = new Map(allUsers.value.map((u: any) => [Number(u.userId), u.username]))
+
+  const replyCountMap = new Map<number, number>()
+  rawMessages.forEach((m: any) => {
+    if (m.replyToMessageId) {
+      const parentId = Number(m.replyToMessageId)
+      replyCountMap.set(parentId, (replyCountMap.get(parentId) || 0) + 1)
+    }
+  })
+
+  return rawMessages
+    .filter((m: any) => !m.replyToMessageId)
+    .map((m: any) => {
+      const msgUserId = Number(m.userId)
+      const replyCount = replyCountMap.get(Number(m.id)) || 0
+      return {
+        ...m,
+        username: m.username || membersMap.get(msgUserId) || allUsersMap.get(msgUserId) || `ユーザー_${msgUserId}`,
+        replyCount
+      }
+    })
+    .reverse()
+})
+
 
 const {
   visible,
@@ -495,6 +524,47 @@ const {
   // closePopup
 } = useMentionPopup(allUsers, members)
 
+const {
+  applyMarkdownFormat,
+  handleMarkdownEnter
+} = useMarkdownEditor(
+  textareaRef,
+  newMessage,
+  autoResize
+)
+
+const {
+
+  messageList,
+
+  isLoadingPast,
+
+  // hasMorePastMessages,
+
+  unreadStartMessageId,
+
+  loadChannelData,
+
+  handleScroll,
+
+  scrollToBottom,
+
+  scrollToTargetMessage,
+
+  // scrollToUnreadPosition
+
+} = useChannelMessages(
+  {
+    channelId,
+    route,
+    configStore,
+    channelStore,
+    messageStore,
+    memberStore,
+    unreadStore,
+    channelMessages
+  }
+)
 
 // ==========================================
 // フォームのレイアウト・制限設定
@@ -517,7 +587,6 @@ const formStyles = computed(() => ({
 }))
 
 const activeThreadMessage = ref<any>(null)
-const unreadStartMessageId =  ref<number | null>(null)
 
 const threadReplies = computed(() => {
   if (!activeThreadMessage.value) return []
@@ -575,44 +644,10 @@ async function submitThreadReply(replyContent: string) {
 
 const mentionDropdownRef = ref<HTMLElement | null>(null)
 
-
-const channelMessages = computed(() => {
-  const rawMessages = messageStore.getMessagesByChannel(channelId.value)
-
-  console.log("channelMessages computed", rawMessages)
-  
-  const membersMap = new Map(memberStore.members.map((m: any) => [Number(m.userId), m.username]))
-  const allUsersMap = new Map(allUsers.value.map((u: any) => [Number(u.userId), u.username]))
-
-  const replyCountMap = new Map<number, number>()
-  rawMessages.forEach((m: any) => {
-    if (m.replyToMessageId) {
-      const parentId = Number(m.replyToMessageId)
-      replyCountMap.set(parentId, (replyCountMap.get(parentId) || 0) + 1)
-    }
-  })
-
-  return rawMessages
-    .filter((m: any) => !m.replyToMessageId)
-    .map((m: any) => {
-      const msgUserId = Number(m.userId)
-      const replyCount = replyCountMap.get(Number(m.id)) || 0
-      return {
-        ...m,
-        username: m.username || membersMap.get(msgUserId) || allUsersMap.get(msgUserId) || `ユーザー_${msgUserId}`,
-        replyCount
-      }
-    })
-    .reverse()
-})
-
-
 const showInfo = ref(false)
 function toggleInfo() {
   showInfo.value = !showInfo.value
 }
-
-const messageList = ref<HTMLElement | null>(null)
 
 const activeKebabId = ref<number | null>(null)
 const showTemplateDropdown = ref(false)
@@ -701,160 +736,8 @@ function closeKebab() {
   activeKebabId.value = null
 }
 
-async function loadChannelData(
-  targetId: number
-) {
-
-  if (
-    channelStore.channels.length === 0
-  ) {
-
-    await channelStore.fetchChannels()
-
-  }
-
-  const ch =
-    await channelStore
-      .fetchChannelById(
-        targetId
-      )
-
-  if (!ch) return
-
-  channelStore.setCurrentChannel(
-    ch
-  )
-
-  hasMorePastMessages.value = true
-
-  isLoadingPast.value = false
-
-  console.log("loadChannelData")
-
-  await Promise.all([
-
-    messageStore.fetchMessages(
-      targetId,
-      undefined,
-      configStore.config?.message?.pageRange
-        || 20
-    ),
-
-    memberStore.fetchMembers(
-      targetId
-    )
-
-  ])
-
-
-  const readState =
-    await MessageReadClient
-      .getReadState(
-        targetId
-      )
-
-  const unreadMessage =
-    channelMessages.value.find(
-      m =>
-        m.id >
-        readState.lastReadMessageId
-    )
-  
-  console.log(
-    "lastReadMessageId",
-    readState.lastReadMessageId
-  )
-  console.log(
-    "channelMessages",
-    channelMessages.value.length
-  )
-
-  console.log(
-    "unreadMessage",
-    unreadMessage
-  )
-
-  unreadStartMessageId.value =
-    unreadMessage?.id ?? null
-
-  console.log(
-    "unreadStartMessageId",
-    unreadStartMessageId.value
-  )
-  nextTick(async () => {
-
-    if (messageList.value) {
-
-      messageList.value
-        .removeEventListener(
-          "scroll",
-          handleScroll
-        )
-
-      messageList.value
-        .addEventListener(
-          "scroll",
-          handleScroll
-        )
-    }
-
-    if (
-      !route.query
-        .highlightMessageId
-    ) {
-
-      // 未読あり
-      if (
-        unreadStartMessageId.value
-      ) {
-
-        console.log(
-          "call scrollToUnreadPosition"
-        )
-
-        await scrollToUnreadPosition()
-
-      }
-
-      // 未読なし
-      else {
-
-        scrollToBottom(
-          true
-        )
-
-      }
-    }
-
-  })
-
-}
-
 async function reloadMembers() {
   await memberStore.fetchMembers(channelId.value)
-}
-
-async function scrollToTargetMessage(messageId: number | string) {
-  const targetIdStr = String(messageId)
-  let targetEl: HTMLElement | null = null
-  let retries = 0
-
-  while (!targetEl && retries < 10) {
-    await nextTick()
-    if (messageList.value) {
-      targetEl = messageList.value.querySelector(`[data-message-id="${targetIdStr}"]`) as HTMLElement
-    }
-    if (!targetEl) {
-      await new Promise(resolve => setTimeout(resolve, 50))
-      retries++
-    }
-  }
-
-  if (targetEl) {
-    targetEl.scrollIntoView({ behavior: "smooth", block: "center" })
-    targetEl.classList.add("message-highlight")
-    setTimeout(() => targetEl.classList.remove("message-highlight"), 2000)
-  }
 }
 
 watch(() => channelMessages.value.length, (newLen, oldLen) => {
@@ -1036,17 +919,6 @@ async function deleteMessage(id: number) {
   await messageStore.deleteMessage(id)
 }
 
-function scrollToBottom(force = false) {
-  nextTick(() => {
-    if (messageList.value) {
-      // 強制フラグがある、またはユーザーが最下部付近にいる場合のみスクロールを実行
-      if (force || isNearBottom.value) {
-        messageList.value.scrollTop = messageList.value.scrollHeight
-      }
-    }
-  })
-}
-
 async function leaveChannel() {
   const result = await showWarning(
     "チャンネル退出確認",
@@ -1114,823 +986,6 @@ async function archiveChannel() {
   }
 }
 
-
-//マークダウン補助ボタン
-type MarkdownFormat =
-  | 'bold'
-  | 'italic'
-  | 'strike'
-  | 'inlineCode'
-  | 'codeBlock'
-  | 'quote'
-  | 'bulletList'
-  | 'orderedList'
-  | 'link'
-
-function applyMarkdownFormat(format: MarkdownFormat) {
-  const textarea = textareaRef.value
-  if (!textarea) return
-
-  switch (format) {
-    case 'bold':
-      applyInlineFormat('**')
-      break
-
-    case 'italic':
-      applyInlineFormat('*')
-      break
-
-    case 'strike':
-      applyInlineFormat('~~')
-      break
-
-    case 'inlineCode':
-      applyInlineFormat('`')
-      break
-
-    case 'codeBlock':
-      applyCodeBlock()
-      break
-
-    case 'quote':
-      applyLinePrefix('> ')
-      break
-
-    case 'bulletList':
-      applyLinePrefix('- ')
-      break
-
-    case 'orderedList':
-      applyOrderedList()
-      break
-
-    case 'link':
-      applyLink()
-      break
-  }
-}
-
-// 太字、斜体、取り消し線、インラインコード
-function applyInlineFormat(marker: string) {
-  const textarea = textareaRef.value
-  if (!textarea) return
-
-  const start = textarea.selectionStart
-  const end = textarea.selectionEnd
-
-  const before = newMessage.value.substring(0, start)
-  const selectedText = newMessage.value.substring(start, end)
-  const after = newMessage.value.substring(end)
-
-  const hasSelection = start !== end
-
-  // 未選択時：空の雛形があるなら削除
-  if (!hasSelection) {
-    const markerLength = marker.length
-
-    const beforeMarker = newMessage.value.substring(
-      start - markerLength,
-      start
-    )
-
-    const afterMarker = newMessage.value.substring(
-      start,
-      start + markerLength
-    )
-
-    const isEmptyTemplate =
-      beforeMarker === marker &&
-      afterMarker === marker
-
-    if (isEmptyTemplate) {
-      newMessage.value =
-        newMessage.value.substring(
-          0,
-          start - markerLength
-        ) +
-        newMessage.value.substring(
-          start + markerLength
-        )
-
-      nextTick(() => {
-        textarea.focus()
-
-        const cursorPosition =
-          start - markerLength
-
-        textarea.setSelectionRange(
-          cursorPosition,
-          cursorPosition
-        )
-
-        autoResize()
-      })
-
-      return
-    }
-  }
-
-  // 選択あり
-  if (hasSelection) {
-    const alreadyFormatted =
-      selectedText.startsWith(marker) &&
-      selectedText.endsWith(marker) &&
-      selectedText.length >= marker.length * 2
-
-    if (alreadyFormatted) {
-      const unformattedText = selectedText.slice(
-        marker.length,
-        selectedText.length - marker.length
-      )
-
-      newMessage.value =
-        before +
-        unformattedText +
-        after
-
-      nextTick(() => {
-        textarea.focus()
-
-        textarea.setSelectionRange(
-          start,
-          start + unformattedText.length
-        )
-
-        autoResize()
-      })
-
-      return
-    }
-
-    newMessage.value =
-      before +
-      marker +
-      selectedText +
-      marker +
-      after
-
-    nextTick(() => {
-      textarea.focus()
-
-      textarea.setSelectionRange(
-        start,
-        end + marker.length * 2
-      )
-
-      autoResize()
-    })
-
-    return
-  }
-
-  // 未選択時：雛形挿入
-  newMessage.value =
-    before +
-    marker +
-    marker +
-    after
-
-  nextTick(() => {
-    textarea.focus()
-
-    const cursorPosition =
-      start + marker.length
-
-    textarea.setSelectionRange(
-      cursorPosition,
-      cursorPosition
-    )
-
-    autoResize()
-  })
-}
-
-// コードブロック
-function applyCodeBlock() {
-  const textarea = textareaRef.value
-  if (!textarea) return
-
-  const start = textarea.selectionStart
-  const end = textarea.selectionEnd
-
-  const before = newMessage.value.substring(0, start)
-  const selectedText = newMessage.value.substring(start, end)
-  const after = newMessage.value.substring(end)
-
-  // 未選択時：空コードブロックなら削除
-  if (start === end) {
-    const templateBefore = '```\n'
-    const templateAfter = '\n```'
-
-    const beforeText =
-      newMessage.value.substring(
-        start - templateBefore.length,
-        start
-      )
-
-    const afterText =
-      newMessage.value.substring(
-        start,
-        start + templateAfter.length
-      )
-
-    const isEmptyTemplate =
-      beforeText === templateBefore &&
-      afterText === templateAfter
-
-    if (isEmptyTemplate) {
-      newMessage.value =
-        newMessage.value.substring(
-          0,
-          start - templateBefore.length
-        ) +
-        newMessage.value.substring(
-          start + templateAfter.length
-        )
-
-      nextTick(() => {
-        textarea.focus()
-
-        const cursorPosition =
-          start - templateBefore.length
-
-        textarea.setSelectionRange(
-          cursorPosition,
-          cursorPosition
-        )
-
-        autoResize()
-      })
-
-      return
-    }
-  }
-
-  // 選択あり
-  if (start !== end) {
-    const formatted =
-      `\`\`\`\n${selectedText}\n\`\`\``
-
-    newMessage.value =
-      before +
-      formatted +
-      after
-
-    nextTick(() => {
-      textarea.focus()
-
-      textarea.setSelectionRange(
-        start,
-        start + formatted.length
-      )
-
-      autoResize()
-    })
-
-    return
-  }
-
-  // 未選択時：雛形挿入
-  const template =
-    `\`\`\`\n\n\`\`\``
-
-  newMessage.value =
-    before +
-    template +
-    after
-
-  nextTick(() => {
-    textarea.focus()
-
-    const cursorPosition =
-      start + 4
-
-    textarea.setSelectionRange(
-      cursorPosition,
-      cursorPosition
-    )
-
-    autoResize()
-  })
-}
-
-// 引用、箇条書き
-function applyLinePrefix(prefix: string) {
-  const textarea = textareaRef.value
-  if (!textarea) return
-
-  const start = textarea.selectionStart
-  const end = textarea.selectionEnd
-
-  const before = newMessage.value.substring(0, start)
-  const selectedText = newMessage.value.substring(start, end)
-  const after = newMessage.value.substring(end)
-
-  // 未選択時：直前が雛形だけなら削除
-  if (start === end) {
-    const beforePrefix =
-      newMessage.value.substring(
-        start - prefix.length,
-        start
-      )
-
-    if (beforePrefix === prefix) {
-      newMessage.value =
-        newMessage.value.substring(
-          0,
-          start - prefix.length
-        ) +
-        newMessage.value.substring(start)
-
-      nextTick(() => {
-        textarea.focus()
-
-        const cursorPosition =
-          start - prefix.length
-
-        textarea.setSelectionRange(
-          cursorPosition,
-          cursorPosition
-        )
-
-        autoResize()
-      })
-
-      return
-    }
-  }
-
-  // 選択あり
-  if (start !== end) {
-    const formatted = selectedText
-      .split('\n')
-      .map(line => prefix + line)
-      .join('\n')
-
-    newMessage.value =
-      before +
-      formatted +
-      after
-
-    nextTick(() => {
-      textarea.focus()
-
-      textarea.setSelectionRange(
-        start,
-        start + formatted.length
-      )
-
-      autoResize()
-    })
-
-    return
-  }
-
-  // 未選択時：雛形挿入
-  newMessage.value =
-    before +
-    prefix +
-    after
-
-  nextTick(() => {
-    textarea.focus()
-
-    const cursorPosition =
-      start + prefix.length
-
-    textarea.setSelectionRange(
-      cursorPosition,
-      cursorPosition
-    )
-
-    autoResize()
-  })
-}
-
-// 番号付きリスト
-function applyOrderedList() {
-  const textarea = textareaRef.value
-  if (!textarea) return
-
-  const start = textarea.selectionStart
-  const end = textarea.selectionEnd
-
-  const before = newMessage.value.substring(0, start)
-  const selectedText = newMessage.value.substring(start, end)
-  const after = newMessage.value.substring(end)
-
-  const prefix = '1. '
-
-  // 未選択時：雛形削除
-  if (start === end) {
-    const beforePrefix =
-      newMessage.value.substring(
-        start - prefix.length,
-        start
-      )
-
-    if (beforePrefix === prefix) {
-      newMessage.value =
-        newMessage.value.substring(
-          0,
-          start - prefix.length
-        ) +
-        newMessage.value.substring(start)
-
-      nextTick(() => {
-        textarea.focus()
-
-        const cursorPosition =
-          start - prefix.length
-
-        textarea.setSelectionRange(
-          cursorPosition,
-          cursorPosition
-        )
-
-        autoResize()
-      })
-
-      return
-    }
-  }
-
-  // 選択あり
-  if (start !== end) {
-    const formatted = selectedText
-      .split('\n')
-      .map((line, index) =>
-        `${index + 1}. ${line}`
-      )
-      .join('\n')
-
-    newMessage.value =
-      before +
-      formatted +
-      after
-
-    nextTick(() => {
-      textarea.focus()
-
-      textarea.setSelectionRange(
-        start,
-        start + formatted.length
-      )
-
-      autoResize()
-    })
-
-    return
-  }
-
-  // 未選択時
-  newMessage.value =
-    before +
-    prefix +
-    after
-
-  nextTick(() => {
-    textarea.focus()
-
-    const cursorPosition =
-      start + prefix.length
-
-    textarea.setSelectionRange(
-      cursorPosition,
-      cursorPosition
-    )
-
-    autoResize()
-  })
-}
-
-// リンク
-function applyLink() {
-  const textarea = textareaRef.value
-  if (!textarea) return
-
-  const start = textarea.selectionStart
-  const end = textarea.selectionEnd
-
-  const before = newMessage.value.substring(0, start)
-  const selectedText = newMessage.value.substring(start, end)
-  const after = newMessage.value.substring(end)
-
-  const template = '[表示文字](URL)'
-
-  // 雛形全体がカーソル周辺にある場合は削除
-  const templateStart =
-    newMessage.value.lastIndexOf(
-      template,
-      start
-    )
-
-  if (
-    templateStart !== -1 &&
-    start >= templateStart &&
-    end <= templateStart + template.length
-  ) {
-    newMessage.value =
-      newMessage.value.substring(
-        0,
-        templateStart
-      ) +
-      newMessage.value.substring(
-        templateStart + template.length
-      )
-
-    nextTick(() => {
-      textarea.focus()
-
-      textarea.setSelectionRange(
-        templateStart,
-        templateStart
-      )
-
-      autoResize()
-    })
-
-    return
-  }
-
-  // 選択あり
-  if (start !== end) {
-    const formatted =
-      `[${selectedText}](URL)`
-
-    newMessage.value =
-      before +
-      formatted +
-      after
-
-    nextTick(() => {
-      textarea.focus()
-
-      const urlStart =
-        start +
-        selectedText.length +
-        3
-
-      textarea.setSelectionRange(
-        urlStart,
-        urlStart + 3
-      )
-
-      autoResize()
-    })
-
-    return
-  }
-
-  // 未選択時：雛形追加
-  newMessage.value =
-    before +
-    template +
-    after
-
-  nextTick(() => {
-    textarea.focus()
-
-    textarea.setSelectionRange(
-      start + 1,
-      start + 5
-    )
-
-    autoResize()
-  })
-}
-
-// 箇条書きなどEnterを押したときの自動挿入
-function handleMarkdownEnter(event: KeyboardEvent) {
-  if (event.key !== 'Enter') return
-  if (event.shiftKey) return
-
-  const textarea = textareaRef.value
-  if (!textarea) return
-
-  const start = textarea.selectionStart
-  const end = textarea.selectionEnd
-  const value = newMessage.value
-
-  const lineStart =
-    value.lastIndexOf('\n', start - 1) + 1
-
-  const currentLine =
-    value.slice(lineStart, start)
-
-  // -------------------------
-  // 1. 空の箇条書き行なら終了
-  //    例:
-  //    - |
-  //      - |
-  // -------------------------
-  if (/^\s*- $/.test(currentLine)) {
-    event.preventDefault()
-
-    newMessage.value =
-      value.slice(0, lineStart) +
-      value.slice(start)
-
-    nextTick(() => {
-      textarea.focus()
-
-      textarea.setSelectionRange(
-        lineStart,
-        lineStart
-      )
-
-      autoResize()
-    })
-
-    return
-  }
-
-  // -------------------------
-  // 2. 空の引用行なら終了
-  // -------------------------
-  if (/^\s*> $/.test(currentLine)) {
-    event.preventDefault()
-
-    newMessage.value =
-      value.slice(0, lineStart) +
-      value.slice(start)
-
-    nextTick(() => {
-      textarea.focus()
-
-      textarea.setSelectionRange(
-        lineStart,
-        lineStart
-      )
-
-      autoResize()
-    })
-
-    return
-  }
-
-  // -------------------------
-  // 3. 空の番号付きリストなら終了
-  // -------------------------
-  if (/^\s*\d+\. $/.test(currentLine)) {
-    event.preventDefault()
-
-    newMessage.value =
-      value.slice(0, lineStart) +
-      value.slice(start)
-
-    nextTick(() => {
-      textarea.focus()
-
-      textarea.setSelectionRange(
-        lineStart,
-        lineStart
-      )
-
-      autoResize()
-    })
-
-    return
-  }
-
-  // -------------------------
-  // 4. 通常の継続入力
-  // -------------------------
-  let nextPrefix: string | null = null
-
-  // 箇条書き
-  const bulletMatch =
-    currentLine.match(/^(\s*)- /)
-
-  if (bulletMatch) {
-    const indent = bulletMatch[1]
-
-    nextPrefix =
-      `${indent}- `
-  }
-
-  // 引用
-  else {
-    const quoteMatch =
-      currentLine.match(/^(\s*)> /)
-
-    if (quoteMatch) {
-      const indent = quoteMatch[1]
-
-      nextPrefix =
-        `${indent}> `
-    }
-
-    // 番号付きリスト
-    else {
-      const orderedMatch =
-        currentLine.match(/^(\s*)(\d+)\. /)
-
-      if (orderedMatch) {
-        const indent = orderedMatch[1]
-        const currentNumber =
-          Number(orderedMatch[2])
-
-        nextPrefix =
-          `${indent}${currentNumber + 1}. `
-      }
-    }
-  }
-
-  if (!nextPrefix) return
-
-  event.preventDefault()
-
-  const before =
-    value.slice(0, start)
-
-  const after =
-    value.slice(end)
-
-  newMessage.value =
-    before +
-    '\n' +
-    nextPrefix +
-    after
-
-  nextTick(() => {
-    const cursorPosition =
-      start +
-      1 +
-      nextPrefix.length
-
-    textarea.focus()
-
-    textarea.setSelectionRange(
-      cursorPosition,
-      cursorPosition
-    )
-
-    autoResize()
-  })
-}
-
-// スクロールされたときに最下部判定を行う関数
-async function handleScroll() {
-  const el = messageList.value
-  if (!el) return
-
-  // 過去ログの追加読み込み（スクロールが最上部に達した時）
-  if (el.scrollTop === 0 && hasMorePastMessages.value && !isLoadingPast.value) {
-    // 現在画面に表示されている中で、最も古い（配列の先頭の）メッセージを取得
-    const currentChannelMsgs = channelMessages.value
-    if (currentChannelMsgs.length > 0) {
-      isLoadingPast.value = true
-      
-      const oldestMsg = currentChannelMsgs[0]
-      
-      // スクロール位置キープのための前準備（読み込み前の総高さを記憶）
-      const previousScrollHeight = el.scrollHeight
-
-      // 過去ログを20件取得
-      const serverHasMore = await messageStore.fetchPreviousMessages(channelId.value, oldestMsg.id, configStore.config!.message.pageRange || 20)
-      
-      // 0件だったら、これ以上過去メッセージはないと判断してストッパーをかける
-      hasMorePastMessages.value = serverHasMore
-
-
-      // 過去ログが上に挿入された後、画面が最上部に強制ジャンプするのを防ぎ、
-      // 読んでいた元のメッセージの位置を正確にキープする
-      await nextTick()
-      const heightDifference = el.scrollHeight - previousScrollHeight
-      el.scrollTop = heightDifference
-      
-      isLoadingPast.value = false
-    }
-  }
-
-  if (el.scrollHeight <= el.clientHeight) {
-    isNearBottom.value = true
-    return
-  }
-  const threshold = 50
-  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-  isNearBottom.value = distanceFromBottom <= threshold
-  
-  if (distanceFromBottom <= threshold) {
-    const latestMessageId =
-      await MessageClient
-        .getLatestMessageId(
-          channelId.value
-        )
-      
-    if (latestMessageId) {
-
-      await unreadStore.markAsRead(
-        channelId.value,
-        latestMessageId,
-        true,
-        false
-      )
-    }
-  }
-}
-
 // ＋メニューの状態
 const showPlusMenu = ref(false)
 const activePlusItem = ref<string | null>(null)
@@ -1954,46 +1009,6 @@ function selectPlusItem(type: 'file' | 'template') {
   }
 
   togglePlusMenu()
-}
-
-async function scrollToUnreadPosition() {
-
-  if (
-    !unreadStartMessageId.value
-  ) {
-    return
-  }
-
-  console.log(
-    "unreadStartMessageId",
-    unreadStartMessageId.value
-  )
-
-  await nextTick()
-
-  const target =
-    document.querySelector(
-      `[data-message-id="${
-        unreadStartMessageId.value
-      }"]`
-    )
-
-  console.log(
-    "target",
-    target
-  )
-
-  if (!target) {
-    return
-  }
-
-  target.scrollIntoView({
-
-    behavior: "auto",
-
-    block: "center"
-
-  })
 }
 
 </script>

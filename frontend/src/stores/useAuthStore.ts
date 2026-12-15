@@ -1,14 +1,9 @@
 import { defineStore } from "pinia"
 import { AuthClient } from "../clients/AuthClient"
+import type { User } from "../types/User"
 
 const authChannel = new BroadcastChannel('auth_channel')
 
-export interface User {
-  userId: number
-  username: string
-  role: number
-  isActive: boolean
-}
 
 export const useAuthStore = defineStore("auth", {
   state: () => ({
@@ -26,6 +21,15 @@ export const useAuthStore = defineStore("auth", {
   },
 
   actions: {
+    normalizeUserData(data: any): User {
+      return {
+        userId: data.userId,
+        username: data.username,
+        role: data.role,
+        isActive: data.isActive ?? true
+      }
+    },
+
     async login(username: string, password: string) {
       // ログイン試行時に前回のエラーをクリア
       this.loginError = null
@@ -34,12 +38,7 @@ export const useAuthStore = defineStore("auth", {
         await AuthClient.login(username, password)
         const me = await AuthClient.me()
         const data = me.data
-        this.user = {
-          userId: data.userId,
-          username: data.username,
-          role: data.role,
-          isActive: data.isActive ?? true
-        }
+        this.user = this.normalizeUserData(data)
         authChannel.postMessage({ type: 'LOGIN', userId: this.user.userId })
       } catch (error: any) {
         // 👈 失敗時にエラーメッセージをストアに保持する
@@ -71,12 +70,7 @@ export const useAuthStore = defineStore("auth", {
       try {
         const me = await AuthClient.me()
         const data = me.data
-        this.user = {
-          userId: data.userId,
-          username: data.username,
-          role: data.role,
-          isActive: data.isActive ?? true
-        }
+        this.user = this.normalizeUserData(data)
       } catch {
         this.clearUser()
         authChannel.postMessage({ type: 'LOGOUT' })
