@@ -394,15 +394,16 @@ import FileTypeIcon from '@/components/FileTypeIcon.vue'
 import { useConfigStore } from "@/stores/useConfigStore"
 import { useAlertDialog } from "@/composables/useAlertDialog"
 import { useUnreadStore } from "@/stores/useUnreadStore"
-import { MessageClient } from "@/clients/MessageClient"
 import { useMessageComposer } from "@/composables/useMessageComposer"
 import { useEmojiReaction } from "@/composables/useEmojiReaction"
 import { useAttachmentUpload } from "@/composables/useAttachmentUpload"
 import { useMentionPopup } from "@/composables/useMentionPopup"
 import MessageComposer from "@/components/MessageComposer.vue"
-import { MessageReadClient }  from "@/clients/MessageReadClient"
 import { useMarkdownEditor } from "@/composables/useMarkdownEditor"
 import { useChannelMessages } from "@/composables/useChannelMessages"
+import { useMessageEditor } from "@/composables/useMessageEditor"
+import { useChannelThread } from "@/composables/useChannelThread"
+import { useComposerMenu } from "@/composables/useComposerMenu"
 
 import "emoji-mart-vue-fast/css/emoji-mart.css"
 import { Picker }
@@ -429,8 +430,6 @@ const channelInitial = computed(() => {
   return channel.value.name.charAt(0).toUpperCase()
 })
 
-const editingMessage = ref<any>(null)
-const editContent = ref("")
 const channelMessages = computed(() => {
   const rawMessages = messageStore.getMessagesByChannel(channelId.value)
 
@@ -536,21 +535,13 @@ const {
 const {
 
   messageList,
-
   isLoadingPast,
-
   // hasMorePastMessages,
-
-  unreadStartMessageId,
-
+  // unreadStartMessageId,
   loadChannelData,
-
   handleScroll,
-
   scrollToBottom,
-
   scrollToTargetMessage,
-
   // scrollToUnreadPosition
 
 } = useChannelMessages(
@@ -564,6 +555,61 @@ const {
     unreadStore,
     channelMessages
   }
+)
+
+const {
+
+  editingMessage,
+  editContent,
+  saveEdit,
+  openEdit,
+  cancelEdit
+
+} = useMessageEditor(
+
+  messageStore,
+  configStore,
+  showError
+
+)
+
+const {
+
+  activeThreadMessage,
+  threadReplies,
+  openThread,
+  closeThread,
+  submitThreadReply
+
+} = useChannelThread({
+
+  channelId,
+  messageStore,
+  memberStore,
+  allUsers,
+  authStore,
+  unreadStore,
+  configStore,
+  showWarning
+
+})
+
+const {
+
+  showPlusMenu,
+  showTemplateDropdown,
+  activePlusItem,
+  togglePlusMenu,
+  //toggleTemplateDropdown,
+  selectPlusItem,
+  goTemplateManagement,
+  //closeMenus
+
+} = useComposerMenu(
+
+  router,
+  fileInputRef
+
 )
 
 // ==========================================
@@ -586,62 +632,6 @@ const formStyles = computed(() => ({
   '--textarea-max-length': configStore.config?.message?.maxLength || 500
 }))
 
-const activeThreadMessage = ref<any>(null)
-
-const threadReplies = computed(() => {
-  if (!activeThreadMessage.value) return []
-  const parentId = activeThreadMessage.value.id
-  const rawMessages = messageStore.getMessagesByChannel(channelId.value)
-  const membersMap = new Map(memberStore.members.map((m: any) => [Number(m.userId), m.username]))
-  const allUsersMap = new Map(allUsers.value.map((u: any) => [Number(u.userId), u.username]))
-
-  return rawMessages
-    .filter((m: any) => Number(m.replyToMessageId) === Number(parentId))
-    .map((m: any) => {
-      const msgUserId = Number(m.userId)
-      return {
-        ...m,
-        username: m.username || membersMap.get(msgUserId) || allUsersMap.get(msgUserId) || `ユーザー_${msgUserId}`
-      }
-    })
-})
-
-function openThread(message: any) {
-  activeThreadMessage.value = message
-  
-  if (unreadStartMessageId.value) {
-
-    unreadStore.markAsRead(
-      channelId.value,
-      unreadStartMessageId.value,
-      true,
-      true
-    )
-  }
-}
-
-function closeThread() {
-  activeThreadMessage.value = null
-}
-
-async function submitThreadReply(replyContent: string) {
-  if (!authStore.user || !activeThreadMessage.value) return
-  if (replyContent.length > configStore.config!.message.maxLength) {
-    showWarning("メッセージ", `メッセージは${configStore.config!.message.maxLength}文字以内で入力してください。`)
-    return
-  }
-
-  try {
-    await messageStore.sendMessage(
-      channelId.value,
-      replyContent,
-      activeThreadMessage.value.id
-    )
-  } catch (e: any) {
-    showWarning("メッセージ", e.message || "返信の送信に失敗しました")
-  }
-}
-
 const mentionDropdownRef = ref<HTMLElement | null>(null)
 
 const showInfo = ref(false)
@@ -650,13 +640,8 @@ function toggleInfo() {
 }
 
 const activeKebabId = ref<number | null>(null)
-const showTemplateDropdown = ref(false)
 
 const templateList = computed(() => templateStore.templates)
-
-function toggleTemplateDropdown() {
-  showTemplateDropdown.value = !showTemplateDropdown.value
-}
 
 function autoResize() {
   const el = textareaRef.value
@@ -700,11 +685,6 @@ watch(newMessage, async (newVal) => {
   autoResize()
   scrollToBottom()
 })
-
-function goTemplateManagement() {
-  showTemplateDropdown.value = false
-  router.push("/templates")
-}
 
 function handleClickOutside(event: MouseEvent) {
   const target = event.target as HTMLElement
@@ -890,26 +870,6 @@ async function submitMessage() {
   }
 }
 
-
-async function saveEdit() {
-  if (!editContent.value.trim()) return
-  if (editContent.value.length > configStore.config!.message.maxLength) {
-    showError("メッセージ", `メッセージは${configStore.config!.message.maxLength}文字以内で入力してください。`)
-    return
-  }
-  await messageStore.updateMessage(editingMessage.value.id, editContent.value, 0)
-  editingMessage.value = null
-}
-
-function openEdit(message: any) {
-  editingMessage.value = message
-  editContent.value = message.content
-}
-
-function cancelEdit() {
-  editingMessage.value = null
-}
-
 async function deleteMessage(id: number) {
   const result = await showWarning(
     "メッセージ削除確認",
@@ -984,31 +944,6 @@ async function archiveChannel() {
     console.error("アーカイブエラー詳細:", e.response?.data)
     showError("チャンネルアーカイブ", e.response?.data?.message || `チャンネルの${actionText}に失敗しました。`)
   }
-}
-
-// ＋メニューの状態
-const showPlusMenu = ref(false)
-const activePlusItem = ref<string | null>(null)
-
-
-function togglePlusMenu() {
-  showPlusMenu.value = !showPlusMenu.value
-}
-
-function selectPlusItem(type: 'file' | 'template') {
-  activePlusItem.value = type
-
-  if (type === 'file') {
-    // ファイル選択ダイアログを開く
-    fileInputRef.value?.click()
-  }
-
-  if (type === 'template') {
-    // 既存のテンプレート機能を開く
-    toggleTemplateDropdown()
-  }
-
-  togglePlusMenu()
 }
 
 </script>
