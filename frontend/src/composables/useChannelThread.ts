@@ -18,7 +18,7 @@ export function useChannelThread({
 
   authStore,
 
-  unreadStore,
+
 
   configStore,
 
@@ -114,24 +114,11 @@ export function useChannelThread({
 
   function openThread(
     message: any,
-    unreadStartMessageId?: number
+
   ) {
 
     activeThreadMessage.value =
       message
-
-    if (
-      unreadStartMessageId
-    ) {
-
-      unreadStore.markAsRead(
-        channelId.value,
-        unreadStartMessageId,
-        true,
-        true
-      )
-
-    }
 
   }
 

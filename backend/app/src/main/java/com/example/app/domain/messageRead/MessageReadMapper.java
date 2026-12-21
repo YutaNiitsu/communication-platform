@@ -113,7 +113,10 @@ public interface MessageReadMapper {
         INNER JOIN users u
             ON u.id = mr.user_id
         WHERE mr.channel_id = #{channelId}
-        AND mr.last_read_message_id >= #{messageId}
+        AND (mr.last_read_seq >= #{messageId} OR EXISTS
+            (SELECT FROM message_views v WHERE v.user_id=mr.user_id
+             AND v.channel_id=mr.channel_id AND v.message_id=#{messageId}))
+        AND EXISTS (SELECT FROM channel_members cm WHERE cm.channel_id=mr.channel_id AND cm.user_id=mr.user_id)
         AND mr.user_id != #{messageOwnerId}
     """)
     List<ReadUserDTO> findReadUsers(

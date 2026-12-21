@@ -67,7 +67,7 @@ public class WebSocketEventPublisher {
                     continue; // 処理継続
                 }
 
-                session.sendMessage(new TextMessage(json));
+                synchronized (session) { session.sendMessage(new TextMessage(json)); }
 
             } catch (MessageDeliveryException e) {
                 // 送信するデータ量が多すぎる → 処理中断
@@ -121,7 +121,7 @@ public class WebSocketEventPublisher {
                         continue;
                     }
 
-                    session.sendMessage(new TextMessage(json));
+                    synchronized (session) { session.sendMessage(new TextMessage(json)); }
 
                 } catch (MessageDeliveryException e) {
                     appLog.error("[WebSocket] MessageDeliveryException", e);
@@ -243,6 +243,8 @@ public class WebSocketEventPublisher {
         payload.put("channel_id", channelId);
         payload.put("user_id", userId);
 
+        sessionRegistry.unsubscribe(userId,channelId);
+        sendToUser(userId,payload);
         sendToChannel(channelId, payload);
     }
 
@@ -352,5 +354,9 @@ public class WebSocketEventPublisher {
                 userId,
                 payload
         );
+    }
+    public void sendReadState(Long userId,Object state) {
+        sendToUser(userId,Map.of("event","read_state_updated",
+            "eventId",java.util.UUID.randomUUID().toString(),"state",state));
     }
 }

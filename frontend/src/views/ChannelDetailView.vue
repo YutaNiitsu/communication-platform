@@ -1,5 +1,6 @@
 <!-- src/views/ChannelDetailView.vue -->
 <template>
+  <button v-if="failed && !channel" @click="loadChannelData(channelId)">読み込み失敗・再試行</button>
   <div class="channel-detail__wrapper" :class="{ 'has-thread': activeThreadMessage }">
     <!-- メインコンテンツ領域 -->
     <div class="channel-detail__container" v-if="channel">
@@ -27,7 +28,8 @@
       />
 
       <!-- メッセージ一覧 -->
-      <ul class="channel-detail__message-list" :class="{ 'is-channel-archived': channel.status === 1 }" ref="messageList">
+      <div class="reading-pane">
+      <ul tabindex="-1" @scroll="handleScroll" class="channel-detail__message-list" :class="{ 'is-channel-archived': channel.status === 1 }" ref="messageList">
         <!-- 過去ログ読み込み中のローディングスピナーUI -->
         <li v-if="isLoadingPast" class="message-list__loading-item">
           <div class="loading-spinner"></div>
@@ -40,9 +42,16 @@
         <!-- <li v-if="!hasMorePastMessages && channelMessages.length >= FORM_CONFIG.PAGE_RANGE" class="message-list__empty-hint">
           ✨ これより過去のメッセージはありません
         </li> -->
+        <li v-if="previous"><button @click="more(false)">前の投稿を表示</button></li>
+        <li v-if="ready && !channelMessages.length">メッセージはありません</li>
+        <template v-for="parentId in outsideParents" :key="'thread-'+parentId">
+          <li v-if="parentId===unreadParentId" class="read-divider">未読の返信があります</li>
+          <li><button @click="openOutsideThread(parentId)">過去の投稿のスレッドを開く</button></li>
+        </template>
+        <template v-for="m in timeline" :key="m.id">
+        <li v-if="m.id===unreadParentId" class="read-divider">未読の返信があります</li>
+        <li v-if="String(m.id)===unreadStartMessageId" class="read-divider">ここから未読</li>
         <ChannelMessageItem
-          v-for="m in channelMessages"
-          :key="m.id + '-' + m.attachments?.length"
           :channel="channel"
           :message="m"
           :current-user-id="authStore.user?.userId"
@@ -64,7 +73,17 @@
           @content-mouseover="handleContentMouseOver"
           @content-mouseout="handleContentMouseOut"
         />
+        </template>
+        <li v-if="later"><button @click="more(true)">続きの投稿を表示</button></li>
       </ul>
+      <div v-if="failed || far || later || news || unreadStore.offline || unreadStore.queues[channelId]?.held" class="read-tools">
+        <span v-if="unreadStore.offline" role="status">既読同期を保留中</span>
+        <button v-if="failed" @click="loadChannelData(channelId)">読み込み失敗・再試行</button>
+        <button v-if="unreadStore.queues[channelId]?.held" @click="unreadStore.retry(channelId)">既読同期保留・再試行</button>
+        <span v-if="news" role="status">新着メッセージがあります</span>
+        <button v-if="far || later || news" @click="loadChannelData(channelId,true)">最新へ移動 ↓</button>
+      </div>
+      </div>
 
       <!-- メッセージ投稿フォーム -->
       <MessageComposer
@@ -433,7 +452,7 @@ const channelInitial = computed(() => {
 const channelMessages = computed(() => {
   const rawMessages = messageStore.getMessagesByChannel(channelId.value)
 
-  console.log("channelMessages computed", rawMessages)
+
   
   const membersMap = new Map(memberStore.members.map((m: any) => [Number(m.userId), m.username]))
   const allUsersMap = new Map(allUsers.value.map((u: any) => [Number(u.userId), u.username]))
@@ -447,7 +466,7 @@ const channelMessages = computed(() => {
   })
 
   return rawMessages
-    .filter((m: any) => !m.replyToMessageId)
+
     .map((m: any) => {
       const msgUserId = Number(m.userId)
       const replyCount = replyCountMap.get(Number(m.id)) || 0
@@ -457,7 +476,7 @@ const channelMessages = computed(() => {
         replyCount
       }
     })
-    .reverse()
+    .sort((a,b)=>a.id-b.id)
 })
 
 
@@ -533,12 +552,40 @@ const {
   autoResize
 )
 
+// Keep replies in the paging window and the thread store, never in the main list.
+const timeline = computed(() => channelMessages.value.filter(m => !m.replyToMessageId))
+const unreadParentId = computed(() =>
+  channelMessages.value.find(m => String(m.id) === unreadStartMessageId.value)?.replyToMessageId
+)
+const outsideParents = computed(() => {
+  const loaded = new Set(channelMessages.value.map(m => m.id))
+  const ids = new Set<number>()
+  for (const m of channelMessages.value) {
+    if (m.replyToMessageId && !loaded.has(m.replyToMessageId)) ids.add(Number(m.replyToMessageId))
+  }
+  return [...ids]
+})
+
+async function openOutsideThread(parentId: number) {
+  const c = channelId.value
+  try {
+    const page = await messageStore.page(c, undefined, 2, String(parentId))
+    if (channelId.value !== c || !outsideParents.value.includes(parentId)) return
+    const parent = page.rows.find((m: any) => m.id === parentId)
+    if (!parent) throw new Error('Parent unavailable')
+    const author = members.value.find(m => Number(m.userId) === parent.userId)
+    openThread({...parent, username: author?.username || `ユーザー_${parent.userId}`})
+  } catch {
+    if (channelId.value === c) await showWarn('スレッド', '元の投稿を取得できませんでした。')
+  }
+}
+
 const {
 
   messageList,
   isLoadingPast,
   // hasMorePastMessages,
-  // unreadStartMessageId,
+  unreadStartMessageId,more,previous,later,far,news,failed,ready,
   loadChannelData,
   handleScroll,
   scrollToBottom,
@@ -720,13 +767,6 @@ function closeKebab() {
 async function reloadMembers() {
   await memberStore.fetchMembers(channelId.value)
 }
-
-watch(() => channelMessages.value.length, (newLen, oldLen) => {
-  if (newLen > oldLen && !route.query.highlightMessageId) {
-    scrollToBottom()
-  }
-})
-
 
 watch(() => route.params.id, async (newId) => {
   if (!newId) return
@@ -948,3 +988,12 @@ async function archiveChannel() {
 }
 
 </script>
+<style scoped>
+.reading-pane{grid-row:2;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.reading-pane ul{flex:1;overflow-anchor:none;scroll-behavior:auto}
+.reading-pane li{flex-shrink:0}
+.read-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:6px;color:white;background:#222934}
+.reading-pane button{color:white;background:#1d4ed8;border-radius:6px;padding:6px 14px;cursor:pointer}
+.read-divider{display:flex;align-items:center;gap:10px;color:#93c5fd;font-size:13px}
+.read-divider::before,.read-divider::after{content:"";height:1px;background:currentColor;flex:1}
+</style>

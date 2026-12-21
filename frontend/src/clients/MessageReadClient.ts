@@ -1,51 +1,20 @@
-// src/clients/MessageReadClient.ts
-
 import { api } from "@/services/api"
 
+export interface ReadState {
+  channelId: string
+  firstUnreadId: string | null
+  lastReadMessageId: string | null
+  version: string
+  hasUnread: boolean
+  hasMention: boolean
+  hasReply: boolean
+}
+
 export const MessageReadClient = {
-
-  /**
-   * 既読更新
-   */
-  async updateReadState(
-    channelId: number,
-    lastReadMessageId: number
-  ) {
-    
-    const res = await api.post(
-      `/channels/${channelId}/read`,
-      {
-        last_read_message_id:
-          lastReadMessageId
-      }
-    )
-
-    return res.data
+  async states(channelId?: number) {
+    return (await api.get<ReadState[]>('/channels/read-states',{params:{channelId}})).data
   },
-
-  /**
-   * チャンネル別未読件数取得
-   */
-  async getUnreadCounts() {
-
-    const res = await api.get(
-      "/channels/unread-counts"
-    )
-
-    return res.data
-  },
-
-  /**
-   * 既読状態取得
-   */
-  async getReadState(
-    channelId: number
-  ) {
-
-    const res = await api.get(
-      `/channels/${channelId}/read-state`
-    )
-
-    return res.data
+  async save(channel: number, route: 'read'|'views', body: object) {
+    return (await api.post<ReadState>('/channels/'+channel+'/'+route,body)).data
   }
 }

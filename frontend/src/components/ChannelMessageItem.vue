@@ -1,6 +1,8 @@
 <!-- src/components/ChannelMessageItem.vue -->
 <template>
-  <li class="channel-detail__message-item" :data-message-id="message.id">
+  <li class="channel-detail__message-item" :data-message-id="message.id"
+    :data-view-id="message.userId !== currentUserId && Number.isSafeInteger(message.id) ? message.id : null"
+    :data-revision="message.updatedAt">
     <div class="message__avatar" :style="{ backgroundColor: getUserColor(message.userId) }">
       {{ message.username.charAt(0).toUpperCase() }}
     </div>
@@ -109,7 +111,7 @@
       </div>
 
     </div>
-    <div
+    <!-- <div
       v-if="
         message.readUsers?.length
       "
@@ -139,7 +141,7 @@
 
       </div>
 
-    </div>
+    </div> -->
   </li>
   <AttachmentInfoDialog
     v-if="

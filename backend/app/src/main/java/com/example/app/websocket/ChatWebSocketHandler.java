@@ -25,6 +25,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final WebSocketEventPublisher eventPublisher;
     private final SyncService syncService;
+    private final com.example.app.service.MessageReadService reads;
     private final UserSessionRegistry sessionRegistry;
     private final JwtProvider jwtProvider;
     private static final Logger appLog = LoggerFactory.getLogger("APP_LOG");
@@ -82,7 +83,12 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
 
     private void handleSubscribe(Long userId, Map<String, Object> json) {
         Long channelId = ((Number) json.get("channel_id")).longValue();
-        sessionRegistry.subscribe(userId, channelId);
+        try {
+            reads.requireMember(userId,channelId);
+            sessionRegistry.subscribe(userId, channelId);
+        } catch(com.example.app.exception.ForbiddenException denied) {
+            sessionRegistry.unsubscribe(userId,channelId);
+        }
     }
 
     // ------------------------------

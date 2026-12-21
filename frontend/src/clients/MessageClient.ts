@@ -2,13 +2,15 @@
 import { api } from "@/services/api"
 
 export const MessageClient = {
-  async getMessages(channelId: number, messageId?: number, range?: number) {
+  async getMessages(channelId: number, messageId?: number, range?: number, around?:string, after?:number) {
     // ベースとなるURLを組み立て（{id} の部分に channelId を埋め込む）
     let url = `/channels/${channelId}/messages`
     
     // オプショナルなパラメータが存在する場合、クエリ文字列を組み立てる
     const params = new URLSearchParams()
     
+    if(around) params.set('around',around)
+    if(after) params.set('after',String(after))
     if (messageId !== undefined && messageId !== null) {
       params.append('message_id', String(messageId))
     }

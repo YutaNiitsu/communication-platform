@@ -106,9 +106,9 @@ export const useMessageStore = defineStore("message", {
       return serverHasMore
     },
 
-    async fetchMessages(channelId: number, messageId?: number, range: number = 20) {
+    async page(channelId:number,messageId?:number,range=40,around?:string,after?:number) {
       // 最新のrange件だけ取得
-      const res = await MessageClient.getMessages(channelId, messageId, range)
+      const res = await MessageClient.getMessages(channelId, messageId, range,around,after)
 
       // APIレスポンスから「messages」配列を安全に取り出す（無い場合は空配列にする）
       const rawMessagesArray = (res && Array.isArray(res.messages)) ? res.messages : [];
@@ -161,7 +161,7 @@ export const useMessageStore = defineStore("message", {
         })
       )
 
-      this.messages = messagesWithReactions
+      return {rows:messagesWithReactions,previous:Boolean(res.hasMore)}
     },
 
 
@@ -490,46 +490,11 @@ export const useMessageStore = defineStore("message", {
           ?? event.userId
         )
 
-      let exists =
+      const exists =
         this.messages.some(
           msg =>
             msg.id === id
         )
-
-      if (!exists) {
-
-        const now =
-          new Date(
-            m.createdAt
-            ?? m.created_at
-            ?? new Date()
-          ).getTime()
-
-        exists =
-          this.messages.some(
-            msg => {
-
-              const msgTime =
-                new Date(
-                  msg.createdAt
-                ).getTime()
-
-              return (
-                msg.channelId === channelId
-                &&
-                msg.userId === userId
-                &&
-                msg.content === m.content
-                &&
-                Math.abs(
-                  now - msgTime
-                ) < 3000
-              )
-
-            }
-          )
-
-      }
 
       if (exists) {
         return

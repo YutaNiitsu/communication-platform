@@ -36,51 +36,12 @@
           {{ channel.status === 1 ? '🔒' : '#' }}
           {{ channel.name }}
 
-          <span
-            v-if="
-              unreadStore
-                .getUnreadInfo(
-                  channel.id
-                )
-                ?.unreadCount > 0
-            "
-            class="channel-badge"
-          >
-
-            <span
-              v-if="
-                unreadStore
-                  .getUnreadInfo(
-                    channel.id
-                  )
-                  ?.hasMention
-              "
-            >
-              @
-            </span>
-
-            <span
-              v-if="
-                unreadStore
-                  .getUnreadInfo(
-                    channel.id
-                  )
-                  ?.hasReply
-              "
-            >
-              ↩
-            </span>
-
-            {{
-              unreadStore
-                .getUnreadInfo(
-                  channel.id
-                )
-                ?.unreadCount
-            }}
-
-          </span>
-
+        </span>
+        <span v-if="unreadStore.label(channel.id)" class="read-label"
+          :class="{direct:unreadStore.label(channel.id)==='宛先あり'}"
+          :aria-label="unreadStore.label(channel.id)" role="img">
+          <small v-if="unreadStore.label(channel.id)==='宛先あり'">宛先あり</small>
+          <i aria-hidden="true"></i>
         </span>
       </li>
     </ul>
@@ -167,3 +128,9 @@ function toggleArchivedChannels() {
 }
 
 </script>
+<style scoped>
+.channel-item:has(.read-label){font-weight:700;display:flex;flex-wrap:wrap;padding-right:12px}
+.read-label{margin-left:auto;display:flex;align-items:center;gap:5px}
+.read-label i{width:8px;height:8px;border-radius:50%;background:#1D4ED8;box-shadow:0 0 0 2px white}
+.direct i{background:#B91C1C}
+</style>

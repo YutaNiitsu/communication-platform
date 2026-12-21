@@ -1,288 +1,95 @@
 package com.example.app.service;
 
-import jakarta.servlet.http.HttpServletRequest;
-import lombok.RequiredArgsConstructor;
-
-import com.example.app.domain.channel.ChannelMapper;
-import com.example.app.domain.channel.ChannelMemberMapper;
-import com.example.app.domain.message.MessageMapper;
-import com.example.app.domain.messageRead.MessageReadEntity;
-import com.example.app.domain.messageRead.MessageReadMapper;
-import com.example.app.domain.user.UserEntity;
-import com.example.app.dto.messageRead.ChannelUnreadCountDTO;
-import com.example.app.dto.messageRead.MessageReadRequestDTO;
-import com.example.app.dto.messageRead.MessageReadStateResponseDTO;
+import com.example.app.exception.*;
 import com.example.app.security.AuthUtil;
 import com.example.app.websocket.WebSocketEventPublisher;
-import com.example.app.domain.mention.MessageMentionMapper;
-
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.util.*;
 
 @Service
 @RequiredArgsConstructor
 public class MessageReadService {
+    private final JdbcTemplate db;
+    private final AuthUtil auth;
+    private final WebSocketEventPublisher events;
 
-    private final MessageReadMapper messageReadMapper;
+    public record State(String channelId,String lastReadMessageId,String firstUnreadId,
+                        boolean hasUnread,boolean hasMention,boolean hasReply,String version) {}
+    public record Views(String requestId,List<String> viewedIds,String baseVersion) {}
 
-    private final MessageMapper messageMapper;
-
-    private final ChannelMapper channelMapper;
-
-    private final ChannelMemberMapper channelMemberMapper;
-
-    private final AuthUtil authUtil;
-
-    private final WebSocketEventPublisher eventPublisher;
-
-	private final MessageMentionMapper messageMentionMapper;
-
-    /**
-     * 既読更新
-     */
-    public void updateReadState(
-            Long channelId,
-            MessageReadRequestDTO request,
-            HttpServletRequest httpRequest
-    ) {
-
-        String token =
-                authUtil.getTokenFromCookie(
-                        httpRequest
-                );
-
-        UserEntity user =
-                authUtil.getUserFromToken(
-                        token
-                );
-
-        MessageReadEntity entity =
-                new MessageReadEntity();
-
-        entity.setUserId(
-                user.getId()
-        );
-
-        entity.setChannelId(
-                channelId
-        );
-
-        entity.setLastReadMessageId(
-                request.lastReadMessageId()
-        );
-
-        messageReadMapper.upsert(
-                entity
-        );
-
-        Long unreadCount =
-                countUnreadMessages(
-                        user.getId(),
-                        channelId
-                );
-
-        eventPublisher
-                .sendUnreadCountUpdated(
-                        user.getId(),
-                        channelId,
-                        unreadCount,
-                        false,
-                        false
-                );
+    public long user(HttpServletRequest request) {
+        return auth.getUserFromToken(auth.getTokenFromCookie(request)).getId();
     }
 
-    /**
-     * チャンネル一覧用未読件数取得
-     */
-    public List<ChannelUnreadCountDTO>
-    getUnreadCounts(
-            HttpServletRequest httpRequest
-    ) {
-
-        String token =
-                authUtil.getTokenFromCookie(
-                        httpRequest
-                );
-
-        UserEntity user =
-                authUtil.getUserFromToken(
-                        token
-                );
-
-        List<ChannelUnreadCountDTO>
-                result = new ArrayList<>();
-
-        channelMapper.findAll()
-                .forEach(channel -> {
-
-                    Long count =
-                            countUnreadMessages(
-                                    user.getId(),
-                                    channel.getId()
-                            );
-					
-					Long lastReadMessageId =
-                    	messageReadMapper
-                            .findByUserIdAndChannelId(
-                                    user.getId(),
-                                    channel.getId()
-                            )
-                            .map(
-                                    MessageReadEntity::getLastReadMessageId
-                            )
-                            .orElse(0L);
-
-					boolean hasMention =
-						messageMentionMapper
-                            .countUnreadMentions(
-                                    user.getId(),
-                                    channel.getId(),
-                                    lastReadMessageId
-                            ) > 0;
-
-					boolean hasReply =
-						messageMapper
-							.countUnreadReplies(
-									user.getId(),
-									channel.getId(),
-									lastReadMessageId
-							) > 0;
-						
-
-                    result.add(
-                            new ChannelUnreadCountDTO(
-                                    channel.getId(),
-                                    count,
-                                    hasMention,
-                                    hasReply
-                            )
-                    );
-                });
-
-        return result;
+    public void requireMember(long u,long c) {
+        if (!Boolean.TRUE.equals(db.queryForObject("""
+            select exists(select from channel_members cm join channels ch on ch.id=cm.channel_id
+            where cm.user_id=? and cm.channel_id=? and ch.status<>2)
+            """,Boolean.class,u,c))) throw new ForbiddenException("Membership required");
     }
 
-    /**
-     * 未読件数取得
-     */
-    public Long countUnreadMessages(
-            Long userId,
-            Long channelId
-    ) {
-
-        Optional<MessageReadEntity>
-                readState =
-                messageReadMapper
-                        .findByUserIdAndChannelId(
-                                userId,
-                                channelId
-                        );
-
-        Long lastReadMessageId =
-                readState
-                        .map(
-                                MessageReadEntity::getLastReadMessageId
-                        )
-                        .orElse(0L);
-
-        return messageMapper
-                .countUnreadMessages(
-                        channelId,
-                        userId,
-                        lastReadMessageId
-                );
+    public List<State> states(long u,Long c) {
+        var rows=db.query("select * from read_states where user_id=? and channel_id=coalesce(?::bigint,channel_id)",
+            (r,i)->new State(r.getString("channel_id"),r.getString("last_read_message_id"),
+                r.getString("first_unread_id"),r.getBoolean("has_unread"),r.getBoolean("has_mention"),
+                r.getBoolean("has_reply"),r.getString("version")),u,c);
+        if(c!=null && rows.isEmpty()) throw new ForbiddenException("Membership required");
+        return rows;
     }
 
-	
-    public void notifyUnreadCount(
-        Long channelId,
-        Long senderUserId,
-        List<Long> mentionedUserIds,
-        Long replyToMessageUserId
-	) {
+    public void lockChannel(long c) {
+        db.queryForObject("select id from channels where id=? for update",Long.class,c);
+    }
 
-		List<Long> memberIds =
-			channelMemberMapper
-					.findUserIdsByChannelId(
-							channelId
-					);
+    public void afterCommit(Runnable task) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization(){
+            @Override public void afterCommit(){ task.run(); }
+        });
+    }
 
-		for (Long userId : memberIds) {
+    private State advance(long u,long c) {
+        db.queryForList("select advance_read(?,?)",u,c);
+        var state=states(u,c).get(0);
+        afterCommit(()->events.sendReadState(u,state));
+        return state;
+    }
 
-			if (userId.equals(
-					senderUserId
-			)) {
-			continue;
-			}
+    // The unique key and the prefix check also cover retries after compaction.
+    @Transactional
+    public State confirm(long u,long c,Views body) {
+        if(body.viewedIds()==null || body.viewedIds().isEmpty() || body.viewedIds().size()>100
+                || body.requestId()==null || body.requestId().isBlank())
+            throw new BadRequestException("Expected 1-100 viewedIds and requestId");
+        lockChannel(c);
+        requireMember(u,c);
+        long pos=db.queryForObject("""
+            select last_read_seq from message_reads where user_id=? and channel_id=? for update
+            """,Long.class,u,c);
+        int added=0;
+        for(String raw:new HashSet<>(body.viewedIds())){
+            long id;
+            try { id=Long.parseLong(raw); }
+            catch(NumberFormatException e){ throw new BadRequestException("Invalid ID"); }
+            var authors=db.queryForList("select user_id from messages where id=? and channel_id=? and status<>2",
+                Long.class,id,c);
+            if(authors.isEmpty()) throw new ConflictException("Refresh messages");
+            if(id>pos && authors.get(0)!=u)
+                added+=db.update("insert into message_views values(?,?,?) on conflict do nothing",u,c,id);
+        }
+        return added>0 ? advance(u,c) : states(u,c).get(0);
+    }
 
-			Long unreadCount =
-					countUnreadMessages(
-							userId,
-							channelId
-					);
-
-			boolean hasMention =
-					mentionedUserIds != null
-					&&
-					mentionedUserIds.contains(
-							userId
-					);
-
-			boolean hasReply =
-					replyToMessageUserId != null
-					&&
-					replyToMessageUserId.equals(
-							userId
-					);
-
-			eventPublisher
-					.sendUnreadCountUpdated(
-							userId,
-							channelId,
-							unreadCount,
-							hasMention,
-							hasReply
-					);
-		}
-	}
-
-    public MessageReadStateResponseDTO
-        getReadState(
-                Long channelId,
-                HttpServletRequest httpRequest
-        ) {
-
-        String token =
-                authUtil.getTokenFromCookie(
-                        httpRequest
-                );
-
-        UserEntity user =
-                authUtil.getUserFromToken(
-                        token
-                );
-
-        Optional<MessageReadEntity>
-                readState =
-                messageReadMapper
-                        .findByUserIdAndChannelId(
-                                user.getId(),
-                                channelId
-                        );
-
-        Long lastReadMessageId =
-                readState
-                        .map(
-                                MessageReadEntity::getLastReadMessageId
-                        )
-                        .orElse(0L);
-
-        return new MessageReadStateResponseDTO(
-                channelId,
-                lastReadMessageId
-        );
+    public void changed(long c,long author,long id) {
+        for(Long u:db.queryForList("""
+            select r.user_id from message_reads r join channel_members cm using(user_id,channel_id)
+            join channels ch on ch.id=r.channel_id where r.channel_id=? and r.user_id<>?
+            and r.last_read_seq<? and ch.status<>2 order by r.user_id
+            """,Long.class,c,author,id)) advance(u,c);
     }
 }

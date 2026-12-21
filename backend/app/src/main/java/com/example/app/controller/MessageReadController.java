@@ -1,80 +1,26 @@
 package com.example.app.controller;
 
-import com.example.app.dto.messageRead.ChannelUnreadCountDTO;
-import com.example.app.dto.messageRead.MessageReadRequestDTO;
-import com.example.app.dto.messageRead.MessageReadStateResponseDTO;
 import com.example.app.service.MessageReadService;
-
+import com.example.app.service.MessageReadService.State;
 import jakarta.servlet.http.HttpServletRequest;
-
 import lombok.RequiredArgsConstructor;
-
 import org.springframework.web.bind.annotation.*;
-
 import java.util.List;
 
 @RestController
 @RequestMapping("/channels")
 @RequiredArgsConstructor
 public class MessageReadController {
+    private final MessageReadService service;
 
-    private final MessageReadService
-            messageReadService;
-
-    /**
-     * 既読更新
-     */
-    @PostMapping("/{channelId}/read")
-    public void updateReadState(
-
-            @PathVariable
-            Long channelId,
-
-            @RequestBody
-            MessageReadRequestDTO request,
-
-            HttpServletRequest httpRequest
-    ) {
-
-        messageReadService.updateReadState(
-                channelId,
-                request,
-                httpRequest
-        );
+    @GetMapping("/read-states")
+    public List<State> states(@RequestParam(required=false) Long channelId, HttpServletRequest request) {
+        return service.states(service.user(request),channelId);
     }
 
-    /**
-     * チャンネル別未読件数取得
-     */
-    @GetMapping("/unread-counts")
-    public List<ChannelUnreadCountDTO>
-    getUnreadCounts(
-            HttpServletRequest httpRequest
-    ) {
-
-        return messageReadService
-                .getUnreadCounts(
-                        httpRequest
-                );
-    }
-
-    /**
-     * 未読線表示用の最終既読位置取得
-     */
-    @GetMapping("/{channelId}/read-state")
-    public MessageReadStateResponseDTO
-    getReadState(
-
-            @PathVariable
-            Long channelId,
-
-            HttpServletRequest httpRequest
-    ) {
-
-        return messageReadService
-                .getReadState(
-                        channelId,
-                        httpRequest
-                );
+    @PostMapping({"/{channelId}/read","/{channelId}/views"})
+    public State confirm(@PathVariable Long channelId, @RequestBody MessageReadService.Views body,
+                         HttpServletRequest request) {
+        return service.confirm(service.user(request),channelId,body);
     }
 }

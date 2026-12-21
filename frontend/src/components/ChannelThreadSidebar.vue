@@ -23,7 +23,7 @@
       <hr class="thread-divider" />
 
       <!-- スレッド返信一覧（ChannelMessageItem を活用し、返信ボタンのみ非表示に設定） -->
-      <ul class="thread-reply-list channel-detail__message-list">
+      <ul ref="replyList" class="thread-reply-list channel-detail__message-list">
         <ChannelMessageItem
           v-for="reply in threadReplies"
           :key="reply.id"
@@ -106,6 +106,15 @@ import { getUserColor } from "@/utils/Color"
 import ChannelMessageItem from "@/components/ChannelMessageItem.vue"
 import { useAuthStore } from "@/stores/useAuthStore"
 
+import {track} from '@/services/readTracking'
+import {useUnreadStore} from '@/stores/useUnreadStore'
+const replyList=ref<HTMLElement>()
+const unread=useUnreadStore()
+let stopTracking:(()=>void)|undefined
+onMounted(()=>{
+  if(replyList.value) stopTracking=track(replyList.value,id=>unread.enqueue(props.channel.id,id))
+})
+onUnmounted(()=>stopTracking?.())
 const authStore = useAuthStore()
 
 const props = defineProps<{

@@ -14,6 +14,8 @@ vi.mock('@/stores/useMemberStore', () => ({
   useMemberStore: vi.fn(() => ({ applyWebSocketEvent: vi.fn() })),
 }))
 
+vi.mock('@/stores/useUnreadStore',()=>({useUnreadStore:()=>({offline:false,loadUnreadCounts:vi.fn().mockResolvedValue(undefined),resume:vi.fn()})}))
+
 class MockWebSocket {
   url: string
   readyState: number = WebSocket.CONNECTING
@@ -50,6 +52,7 @@ describe('WebSocketManager (WebSocketService)', () => {
     vi.stubGlobal('WebSocket', MockWebSocket)
 
     mockMessageStore = {
+      onMessageCreated: vi.fn(),
       getLastMessageId: vi.fn().mockReturnValue(100),
       applyWebSocketEvent: vi.fn(),
     }
@@ -103,19 +106,19 @@ describe('WebSocketManager (WebSocketService)', () => {
     }
   })
 
-  it('3. メッセージを受信した際、各ストアの applyWebSocketEvent が正しく呼ばれること（pongは無視）', async () => {
+  it('3. メッセージを受信した際、onMessageCreated が正しく呼ばれること（pongは無視）', async () => {
     webSocketService.connect()
     await vi.advanceTimersByTimeAsync(20)
 
     const wsInstance = (webSocketService as any).socket
 
     wsInstance.onmessage({ data: JSON.stringify({ event: 'pong' }) })
-    expect(mockMessageStore.applyWebSocketEvent).not.toHaveBeenCalled()
+    expect(mockMessageStore.onMessageCreated).not.toHaveBeenCalled()
 
     const testEvent = { event: 'message_created', message: { id: 101, content: 'test' } }
     wsInstance.onmessage({ data: JSON.stringify(testEvent) })
 
-    expect(mockMessageStore.applyWebSocketEvent).toHaveBeenCalledWith(testEvent)
+    expect(mockMessageStore.onMessageCreated).toHaveBeenCalledWith(testEvent)
   })
 
   it('4. 意図しない切断時に、最大回数まで自動再接続のトライアルが行われること', async () => {

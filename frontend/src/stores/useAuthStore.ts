@@ -1,3 +1,4 @@
+import {useUnreadStore} from './useUnreadStore'
 import { defineStore } from "pinia"
 import { AuthClient } from "../clients/AuthClient"
 import type { User } from "../types/User"
@@ -42,7 +43,8 @@ export const useAuthStore = defineStore("auth", {
         authChannel.postMessage({ type: 'LOGIN', userId: this.user.userId })
       } catch (error: any) {
         // 👈 失敗時にエラーメッセージをストアに保持する
-        this.user = null
+        useUnreadStore().clearSession()
+      this.user = null
         
         // ステータスコードやバックエンドからのメッセージに応じて分岐
         if (error.response?.status === 401) {
@@ -62,6 +64,7 @@ export const useAuthStore = defineStore("auth", {
     },
 
     clearUser() {
+      useUnreadStore().clearSession()
       this.user = null
       this.loginError = null // ログアウト時にもエラーをクリア
     },

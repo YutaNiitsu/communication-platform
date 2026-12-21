@@ -1,235 +1,101 @@
-// src/stores/useUnreadStore.ts
+import {defineStore} from 'pinia'
+import {MessageReadClient as client, type ReadState} from '@/clients/MessageReadClient'
 
-import { defineStore } from "pinia"
-
-import { MessageReadClient }
-  from "@/clients/MessageReadClient"
-
-import type {
-  ChannelUnreadInfo
-} from "@/types/ChannelUnreadInfo"
-
-export const useUnreadStore =
-  defineStore(
-    "unread",
-
-    {
-
-      state: () => ({
-
-        unreadInfos:
-          {} as Record<
-            number,
-            ChannelUnreadInfo
-          >
-
-      }),
-
-      getters: {
-
-        getUnreadInfo:
-          (state) =>
-          (channelId: number) => {
-
-            return (
-              state.unreadInfos[
-                channelId
-              ] ?? {
-
-                unreadCount: 0,
-
-                hasMention: false,
-
-                hasReply: false
-
-              }
-            )
-
-          }
-
-      },
-
-      actions: {
-
-        /**
-         * APIロード
-         */
-        async loadUnreadCounts() {
-
-          const counts =
-            await MessageReadClient
-              .getUnreadCounts()
-
-          const map:
-            Record<
-              number,
-              ChannelUnreadInfo
-            > = {}
-
-          for (
-            const item
-            of counts
-          ) {
-
-            map[
-              item.channelId
-            ] = {
-
-              unreadCount:
-                item.unreadCount,
-
-              hasMention:
-                item.hasMention ??
-                false,
-
-              hasReply:
-                item.hasReply ??
-                false
-
-            }
-
-          }
-
-          this.unreadInfos =
-            map
-
-        },
-
-        /**
-         * メッセージ受信
-         */
-        updateUnreadInfo(
-
-          channelId: number,
-
-          unreadCount: number,
-
-          hasMention:  boolean = false,
-
-          hasReply:  boolean = false
-
-        ) {
-
-          this.unreadInfos[channelId] = {
-
-            unreadCount,
-
-            hasMention,
-
-            hasReply
-
-          }
-
-        },
-
-        /**
-         * メンション通知
-         */
-        markMention(
-          channelId: number
-        ) {
-
-          const current =
-            this.unreadInfos[
-              channelId
-            ]
-
-          if (!current) {
-            return
-          }
-
-          current.hasMention =
-            true
-
-        },
-
-        /**
-         * 返信通知
-         */
-        markReply(
-          channelId: number
-        ) {
-
-          const current =
-            this.unreadInfos[
-              channelId
-            ]
-
-          if (!current) {
-            return
-          }
-
-          current.hasReply =
-            true
-
-        },
-
-        /**
-         * 既読更新
-         */
-        async markAsRead(
-          channelId: number,
-          lastReadMessageId: number,
-          hasMention: boolean = false,
-          hasReply: boolean = false
-        ) {
-
-          await MessageReadClient
-            .updateReadState(
-              channelId,
-              lastReadMessageId
-            )
-
-          this.unreadInfos[
-            channelId
-          ] = {
-            unreadCount: 0,
-            hasMention: hasMention,
-            hasReply: hasReply
-          }
-        },
-
-        /**
-         * WebSocket:
-         * unread_count_updated
-         */
-        onUnreadCountUpdated(
-          event: any
-        ) {
-
-          this.updateUnreadInfo(
-
-            Number(
-              event.channel_id
-              ??
-              event.channelId
-            ),
-
-            Number(
-              event.unread_count
-              ??
-              event.unreadCount
-              ??
-              0
-            ),
-
-            Boolean(
-              event.has_mention
-              ??
-              event.hasMention
-            ),
-
-            Boolean(
-              event.has_reply
-              ??
-              event.hasReply
-            )
-
-          )
-
+export const active = () => document.visibilityState==='visible' && document.hasFocus()
+const requestId=()=>Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
+type Batch = {requestId:string, viewedIds:string[],baseVersion:string}
+type Queue = {ids:Set<string>, timer?:number, busy:boolean, batch?:Batch, retries:number, held:boolean}
+export const useUnreadStore = defineStore('unread',{
+  state:()=>({
+    states:{} as Record<number,ReadState>,
+    queues:{} as Record<number,Queue>,
+    generation:0,
+    offline:false
+  }),
+  actions:{
+    label(c:number){
+      const s=this.states[c]
+      return s?.hasMention || s?.hasReply ? '宛先あり' : s?.hasUnread ? '未読あり' : ''
+    },
+    apply(s:ReadState){
+      if (!s?.version) { void this.loadUnreadCounts(); return }
+      const c=Number(s.channelId)
+      const old=this.states[c]
+      if(!old || BigInt(s.version)>BigInt(old.version)) this.states[c]=s
+    },
+    forget(c:number){
+      clearTimeout(this.queues[c]?.timer)
+      delete this.queues[c]
+      delete this.states[c]
+    },
+    clearSession(){
+      this.generation++
+      for(const q of Object.values(this.queues)) clearTimeout(q.timer)
+      this.queues={}
+      this.states={}
+    },
+    async loadUnreadCounts(c?:number){
+      const generation=this.generation
+      const rows=await client.states(c)
+      if(generation!==this.generation) return
+      if(c===undefined){
+        const allowed=new Set(rows.map(s=>Number(s.channelId)))
+        for(const id of Object.keys(this.states).map(Number)) if(!allowed.has(id)){
+          clearTimeout(this.queues[id]?.timer)
+          delete this.queues[id]
+          delete this.states[id]
         }
-
       }
-
+      rows.forEach(s=>this.apply(s))
+    },
+    enqueue(c:number,id:string){
+      const s=this.states[c]
+      if(!s || (s.lastReadMessageId && BigInt(id)<=BigInt(s.lastReadMessageId)))return
+      const q=this.queues[c] ??= {ids:new Set<string>(),busy:false,retries:0,held:false}
+      q.ids.add(id)
+      this.schedule(c,q.ids.size>=100 ? 0 : 300)
+    },
+    schedule(c:number,delay=0){
+      const q=this.queues[c]
+      if(!q || !q.ids.size || q.busy || q.held || this.offline) return
+      if(q.timer!==undefined && (delay || q.retries)) return
+      clearTimeout(q.timer)
+      q.timer=window.setTimeout(()=>{q.timer=undefined;void this.flush(c)},delay)
+    },
+    resume(){
+      for(const c of Object.keys(this.queues).map(Number)) this.schedule(c)
+    },
+    async flush(c:number){
+      const q=this.queues[c],s=this.states[c]
+      if(!q || q.busy || !active() || !s || this.offline || !q.ids.size) return
+      q.busy=true
+      const batch=q.batch ??= {requestId:requestId(),viewedIds:[...q.ids].slice(0,100),baseVersion:s.version}
+      try{
+        const result=await client.save(c,s.firstUnreadId && batch.viewedIds.includes(s.firstUnreadId)?'read':'views',batch)
+        if(q!==this.queues[c]) return
+        this.apply(result)
+        batch.viewedIds.forEach(id=>q.ids.delete(id))
+        q.batch=undefined
+        q.retries=0
+      }catch(e:any){
+        if(q!==this.queues[c]) return
+        const code=e.response?.status
+        if(code===403){delete this.states[c];delete this.queues[c];return}
+        if(code===409){
+          // Isolate a deleted ID without dropping the other confirmations.
+          q.batch=undefined
+          if(batch.viewedIds.length===1) q.ids.delete(batch.viewedIds[0]!)
+          else q.batch={...batch,requestId:requestId(),viewedIds:batch.viewedIds.slice(0,1)}
+          try{await this.loadUnreadCounts(c)}catch{q.held=true}
+        }else if((code && code<500) || ++q.retries>3) q.held=true
+      }finally{
+        q.busy=false
+        this.schedule(c,q.retries ? 1000*2**(q.retries-1) : 0)
+      }
+    },
+    retry(c:number){
+      const q=this.queues[c]
+      if(q){q.retries=0;q.held=false;this.schedule(c)}
     }
-)
+  }
+})

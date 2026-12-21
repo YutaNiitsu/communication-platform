@@ -28,7 +28,7 @@ import com.example.app.websocket.WebSocketEventPublisher;
 import com.example.app.service.MessageReadService;
 import com.example.app.domain.messageRead.MessageReadMapper;
 
-import org.springframework.dao.DuplicateKeyException;
+
 import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,7 +59,9 @@ public class MessageService{
 	private final MessageReadMapper messageReadMapper;
 
     // 1. GET /channels/{id}/messages
-    public MessageResponseDTO getMessages(Long channelId, Long messageId, Integer range) {
+    public MessageResponseDTO getMessages(Long channelId, Long messageId, Integer range,
+            Long around, Long after, HttpServletRequest request) {
+        messageReadService.requireMember(messageReadService.user(request),channelId);
 
         ChannelEntity channel = channelMapper.findById(channelId)
             .orElseGet(() -> {
@@ -67,8 +69,12 @@ public class MessageService{
                 throw new NotFoundException("Channel not found");
 			});
 
-        List<MessageEntity> messages = messageMapper.findAll();
-        if (messageId != null && range != null){
+        List<MessageEntity> messages;
+        int size = range==null ? 40 : Math.min(100,Math.max(2,range));
+        if (around!=null || after!=null) {
+            messages=messageMapper.window(channelId,around,after,size);
+        }
+        else if (messageId != null && range != null){
             messages = messageMapper.findPreviousMessages(channelId, messageId, range);
         }
         else if (messageId != null && range == null){
@@ -170,15 +176,20 @@ public class MessageService{
     }
 
     // 2. POST /channels/{id}/messages
+    @org.springframework.transaction.annotation.Transactional
     public MessageSummaryDTO createMessage(Long channelId, HttpServletRequest httpRequest, MessagePostRequestDTO request) {
         String token = authUtil.getTokenFromCookie(httpRequest);
         UserEntity requestUser = authUtil.getUserFromToken(token);
 
-		// メッセージの重複リクエストチェック
+		messageReadService.lockChannel(channelId);
+        messageReadService.requireMember(requestUser.getId(),channelId);
+        // メッセージの重複リクエストチェック
         MessageEntity existing = messageMapper.findByRequestId( request.requestId())
 				.orElse(null);
 
 		if (existing != null) {
+            if (!existing.getChannelId().equals(channelId) || !existing.getUserId().equals(requestUser.getId()))
+                throw new ForbiddenException("Request owner mismatch");
 
 			appLog.info(
 				"Duplicate request detected. requestId={}",
@@ -227,6 +238,8 @@ public class MessageService{
 						throw new NotFoundException("Message not found");
 					});
 
+            if (!replyToMessage.getChannelId().equals(channelId) || replyToMessage.getStatus()==2)
+                throw new NotFoundException("Reply target not available");
             message.setReplyToMessageId(replyToMessage.getId());
 
             target.add(
@@ -240,42 +253,8 @@ public class MessageService{
                     replyToMessage.getUserId();
         }
 
-        try {
-			messageMapper.insert(message);
-		} catch (DuplicateKeyException e) {
-			// メッセージの重複リクエストチェック
-			existing = messageMapper.findByRequestId(request.requestId())
-				.orElse(null);
-
-			if (existing != null) {
-				appLog.info(
-					"Duplicate request detected. requestId={}",
-					request.requestId()
-				);
-				List<MessageMentionEntity> mentions = mentionMapper.findByMessageId(existing.getId());
-				List<MentionResponseDTO> mentionDTOs = mentions.stream()
-					.map(mm -> new MentionResponseDTO(
-							mm.getId(),
-							mm.getMentionedUserId(),
-							mm.getCreatedAt()
-					))
-					.toList();
-
-				return new MessageSummaryDTO(
-					toResponse(existing),
-					new ArrayList<>(),
-					mentionDTOs,
-					new ArrayList<>()
-				);
-			}
-
-			// それ以外の例外は再スロー
-			appLog.info(
-				"Unexpected error occurred while inserting message. requestId={}",
-				request.requestId()
-			);
-			throw e;
-		}
+        // The channel lock serializes retries before the duplicate check.
+        messageMapper.insert(message);
 
         target.add(
 			"message_id=" + message.getId()
@@ -370,13 +349,8 @@ public class MessageService{
         eventData.put("created_at",message.getCreatedAt());
         eventData.put("updated_at","");
 
-        eventPublisher.sendMessageCreated(
-                channelId,
-                eventData
-        );
-
-        // 未読数更新通知
-        messageReadService.notifyUnreadCount(channelId, requestUser.getId(), mentionedUserIds, replyToMessageUserId);
+        messageReadService.afterCommit(() -> eventPublisher.sendMessageCreated(channelId,eventData));
+        messageReadService.changed(channelId,requestUser.getId(),message.getId());
 
         // メッセージ作成ログ
         operationLogService.record(
@@ -468,6 +442,7 @@ public class MessageService{
     }
 
     // 4. DELETE /messages/{id}
+    @org.springframework.transaction.annotation.Transactional
     public String deleteMessage(Long messageId, HttpServletRequest httpRequest) {
         String token = authUtil.getTokenFromCookie(httpRequest);
         UserEntity requestUser = authUtil.getUserFromToken(token);
@@ -488,15 +463,14 @@ public class MessageService{
             throw new ForbiddenException("Access denied");
         }
 
+        messageReadService.lockChannel(message.getChannelId());
         message.setStatus(2); // 2: 削除
         messageMapper.update(message);
 
         // WebSocket通知
-        eventPublisher.sendMessageDeleted(message.getChannelId(), Map.of(
-                "id", message.getId(),
-                "deleted", true,
-                "updated_at", message.getUpdatedAt()
-        ));
+        messageReadService.afterCommit(() -> eventPublisher.sendMessageDeleted(message.getChannelId(), Map.of(
+                "id", message.getId(), "deleted", true, "updated_at", java.time.LocalDateTime.now())));
+        messageReadService.changed(message.getChannelId(),message.getUserId(),message.getId());
 
         // 操作ログ記録
         operationLogService.record(

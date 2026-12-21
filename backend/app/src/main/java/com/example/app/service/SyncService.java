@@ -32,6 +32,7 @@ import lombok.RequiredArgsConstructor;
 public class SyncService {
 
     private final MessageMapper messageMapper;
+    private final MessageReadService readService;
     private final ReactionMapper reactionMapper;
     private final MessageMentionMapper mentionMapper;
     private final AttachmentMapper attachmentMapper;
@@ -60,6 +61,7 @@ public class SyncService {
 
         try {
             for (Long channelId : req.channelIds()) {
+                readService.requireMember(userId,channelId);
 
                 List<MessageEntity> messages =
                         messageMapper.findByChannelIdAndIdGreaterThan(channelId, req.lastMessageId());
@@ -136,6 +138,8 @@ public class SyncService {
             // --- WebSocket 送信 ---
             eventPublisher.sendSyncResult(userId, results);
 
+        } catch (com.example.app.exception.ForbiddenException denied) {
+            eventPublisher.sendSyncResult(userId,List.of());
         } catch (Exception e) {
             appLog.error("Failed to sync messages: " + e.getMessage());
         }

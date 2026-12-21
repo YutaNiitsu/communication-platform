@@ -12,14 +12,17 @@ export const useMemberStore = defineStore("member", {
       isActive: boolean
       joinedAt: string
     }>,
+    memberRequest: 0,
     loading: false
   }),
 
   actions: {
     async fetchMembers(channelId: number) {
+      const request=++this.memberRequest
       this.loading = true
       try {
         const members = await ChannelClient.getMembers(channelId)
+        if(request!==this.memberRequest)return
         this.members = members.map((m: any) => ({
           userId: m.userId,
           username: m.username,
@@ -28,7 +31,7 @@ export const useMemberStore = defineStore("member", {
           joinedAt: m.joinedAt
         }))
       } finally {
-        this.loading = false
+        if(request===this.memberRequest)this.loading = false
       }
     },
 

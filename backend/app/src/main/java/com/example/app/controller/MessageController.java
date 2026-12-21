@@ -25,9 +25,11 @@ public class MessageController {
     public MessageResponseDTO getMessages(
         @PathVariable Long channelId,
         @RequestParam(required = false, name = "message_id") Long messageId,
-        @RequestParam(required = false) Integer range
+        @RequestParam(required = false) Integer range,
+        @RequestParam(required=false) Long around,
+        @RequestParam(required=false) Long after, HttpServletRequest request
     ) {
-        return messageService.getMessages(channelId, messageId, range);
+        return messageService.getMessages(channelId, messageId, range, around, after, request);
     }
 
     // 2. POST /channels/{id}/messages

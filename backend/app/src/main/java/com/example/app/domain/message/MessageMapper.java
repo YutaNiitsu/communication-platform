@@ -367,4 +367,18 @@ public interface MessageMapper {
             @Param("channelId") Long channelId,
             @Param("lastReadMessageId") Long lastReadMessageId
     );
+
+    @Select("""
+        select id,channel_id as channelId,user_id as userId,reply_to_message_id as replyToMessageId,
+            request_id as requestId,content,status,created_at as createdAt,updated_at as updatedAt
+        from (
+          (select * from messages where channel_id=#{c} and status<>2 and id<#{around}
+            order by id desc limit 10)
+          union all
+          (select * from messages where channel_id=#{c} and status<>2
+            and (id>=#{around} or id>#{after}) order by id limit #{size})
+        ) page order by id desc
+        """)
+    List<MessageEntity> window(@Param("c") Long c,@Param("around") Long around,
+            @Param("after") Long after,@Param("size") int size);
 }

@@ -1,3 +1,4 @@
+import {useAuthStore} from '@/stores/useAuthStore'
 // src/services/socketEventDispatcher.ts
 
 import { useChannelStore } from "@/stores/useChannelStore"
@@ -54,6 +55,7 @@ export async function dispatchSocketEvent(
       break
 
     case "channel_deleted":
+      unreadStore.forget(Number(event.channel_id??event.channelId))
 
       channelStore
         .applyWebSocketEvent(
@@ -76,6 +78,11 @@ export async function dispatchSocketEvent(
       break
 
     case "channel_left":
+      if(Number(event.user_id??event.userId)===Number(useAuthStore().user?.userId)){
+        const c=Number(event.channel_id??event.channelId)
+        unreadStore.forget(c)
+        messageStore.messages=messageStore.messages.filter(m=>m.channelId!==c)
+      }
 
       await memberStore
         .onChannelLeft(
@@ -173,24 +180,10 @@ export async function dispatchSocketEvent(
     // ==============================
 
     case "unread_count_updated":
-
-      unreadStore
-        .onUnreadCountUpdated(
-          event
-        )
-
+      await unreadStore.loadUnreadCounts()
       break
-
-    // ==============================
-    // Future
-    // ==============================
-
     case "read_state_updated":
-
-      // TODO:
-      // readStateStore
-      // .onReadStateUpdated(event)
-
+      unreadStore.apply(event.state)
       break
 
     default:
