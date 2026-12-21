@@ -8,7 +8,7 @@ import { EmojiIndex }
 import { useAlertDialog } from "@/composables/useAlertDialog"
 
 const {
-  showWarning
+  showError
 } = useAlertDialog()
 
 
@@ -169,7 +169,7 @@ export function useEmojiReaction(
         e
       )
 
-      showWarning?.(
+      showError(
         "リアクション",
         e.response?.data
           ?.message ??

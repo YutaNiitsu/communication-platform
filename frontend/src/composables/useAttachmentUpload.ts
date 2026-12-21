@@ -16,13 +16,11 @@ export interface SelectedAttachment {
 }
 
 const {
-  showWarning,
   showError
 } = useAlertDialog()
 
-const messageStore = useMessageStore()
-
 export function useAttachmentUpload() {
+  const messageStore = useMessageStore()
 
   const fileInputRef =
     ref<HTMLInputElement | null>(
@@ -111,7 +109,7 @@ export function useAttachmentUpload() {
       MAX_FILE_COUNT
     ) {
 
-      showWarning?.(
+      showError(
         "ファイル添付",
         `添付できるファイルは最大${MAX_FILE_COUNT}個までです。`
       )
@@ -172,7 +170,7 @@ export function useAttachmentUpload() {
         )
       ) {
 
-        showError?.(
+        showError(
           "ファイル添付",
           `このファイル形式（.${ext}）は添付できません。`
         )
@@ -185,7 +183,7 @@ export function useAttachmentUpload() {
         MAX_FILE_SIZE
       ) {
 
-        showError?.(
+        showError(
           "ファイル添付",
           "1ファイルの上限（30MB）を超えています。"
         )
@@ -210,7 +208,7 @@ export function useAttachmentUpload() {
         MAX_TOTAL_SIZE
       ) {
 
-        showError?.(
+        showError(
           "ファイル添付",
           "添付ファイルの合計サイズが上限（150MB）を超えています。"
         )

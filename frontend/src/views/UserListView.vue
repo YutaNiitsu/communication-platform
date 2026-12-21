@@ -50,7 +50,8 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { useUserStore, type User } from '@/stores/useUserStore'
+import { useUserStore } from '@/stores/useUserStore'
+import type { User } from "@/types/User"
 import AlertDialog from "@/components/AlertDialog.vue"
 import { useAlertDialog } from "@/composables/useAlertDialog"
 
@@ -61,8 +62,8 @@ const {
   type,
   confirm,
   cancel,
-  showSuccess,
-  showWarning,
+  showInfo,
+  showConfirm,
   showError
 } = useAlertDialog()
 
@@ -107,11 +108,11 @@ const handleUpdate = (user: User) => {
 
 // ユーザー削除処理
 const handleDelete = async (userId: number) => {
-  const result = await showWarning("ユーザー削除", 'このユーザーを削除しますか？')
-  if (!result) {
+  const result = await showConfirm("ユーザー削除", 'このユーザーを削除しますか？')
+  if (result) {
     try {
       await userStore.deleteUser(userId)
-      showSuccess("ユーザー削除に成功しました", "ユーザーを削除しました。")
+      showInfo("ユーザー削除に成功しました", "ユーザーを削除しました。")
       // 削除完了後に一覧を再取得して画面を最新化
       await fetchUsers()
     } catch (error) {

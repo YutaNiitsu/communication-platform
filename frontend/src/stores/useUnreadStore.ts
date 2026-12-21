@@ -187,6 +187,46 @@ export const useUnreadStore =
             hasMention: hasMention,
             hasReply: hasReply
           }
+        },
+
+        /**
+         * WebSocket:
+         * unread_count_updated
+         */
+        onUnreadCountUpdated(
+          event: any
+        ) {
+
+          this.updateUnreadInfo(
+
+            Number(
+              event.channel_id
+              ??
+              event.channelId
+            ),
+
+            Number(
+              event.unread_count
+              ??
+              event.unreadCount
+              ??
+              0
+            ),
+
+            Boolean(
+              event.has_mention
+              ??
+              event.hasMention
+            ),
+
+            Boolean(
+              event.has_reply
+              ??
+              event.hasReply
+            )
+
+          )
+
         }
 
       }

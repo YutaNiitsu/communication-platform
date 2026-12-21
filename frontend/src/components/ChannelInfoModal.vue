@@ -90,14 +90,6 @@
 
     </div>
   </div>
-  <AlertDialog
-    :visible="visible"
-    :title="title"
-    :message="message"
-    :type="type"
-    @confirm="confirm"
-    @cancel="cancel"
-  />
 </template>
 
 <script setup lang="ts">
@@ -105,18 +97,10 @@ import { ref, computed } from "vue"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { useMemberStore } from "@/stores/useMemberStore"
 import { useChannelStore } from "@/stores/useChannelStore"
-import AlertDialog from "@/components/AlertDialog.vue"
 import { useAlertDialog } from "@/composables/useAlertDialog"
 
 const {
-  visible,
-  title,
-  message,
-  type,
-  confirm,
-  cancel,
-  showSuccess,
-  //showWarning,
+  showInfo,
   showError
 } = useAlertDialog()
 
@@ -211,7 +195,7 @@ async function submitInvite() {
     }
     // ストア側で fetchMembers を呼ぶか、WebSocketで自動追加されるため再取得は任意
     await memberStore.fetchMembers(props.channelId)
-    showSuccess("ユーザー追加に成功しました", "選択したユーザーを追加しました")
+    showInfo("ユーザー追加に成功しました", "選択したユーザーを追加しました")
     closeInviteUserAddModal()
     emit("memberUpdated")
   } catch (e: any) {
@@ -230,7 +214,7 @@ async function submitEdit() {
     // 1. チャンネル編集
     const editChannel = await channelStore.editChannel(props.channelId, newChannelName.value, props.channel.status)
 
-    showSuccess("チャンネル編集に成功しました", `チャンネル名を「${editChannel.name}」に変更しました!`)
+    showInfo("チャンネル編集に成功しました", `チャンネル名を「${editChannel.name}」に変更しました!`)
 
     closeInviteEditModal();
     channelStore.applyWebSocketEvent("channel_updated");

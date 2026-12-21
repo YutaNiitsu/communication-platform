@@ -79,21 +79,12 @@
       </div>
     </div>
   </div>
-  <AlertDialog
-    :visible="visible"
-    :title="title"
-    :message="message"
-    :type="type"
-    @confirm="confirm"
-    @cancel="cancel"
-  />
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useMessageTemplateStore } from '@/stores/useMessageTemplateStore'
-import AlertDialog from "@/components/AlertDialog.vue"
 import { useAlertDialog } from "@/composables/useAlertDialog"
 
 const emit = defineEmits(['close'])
@@ -101,14 +92,7 @@ const authStore = useAuthStore()
 const templateStore = useMessageTemplateStore()
 
 const {
-  visible,
-  title,
-  message,
-  type,
-  confirm,
-  cancel,
-  //showSuccess,
-  showWarning,
+  showConfirm,
   showError
 } = useAlertDialog()
 
@@ -170,7 +154,7 @@ function resetForm() {
 }
 
 async function deleteCategory(id: number) {
-  const result = await showWarning("カテゴリ削除", 'このカテゴリを削除しますか？')
+  const result = await showConfirm("カテゴリ削除", 'このカテゴリを削除しますか？')
   if (result) {
     try {
       await templateStore.deleteCategory(id)

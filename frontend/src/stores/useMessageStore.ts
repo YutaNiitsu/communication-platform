@@ -3,11 +3,8 @@ import { defineStore } from "pinia"
 import { MessageClient } from "@/clients/MessageClient"
 import { ReactionClient } from "@/clients/ReactionClient"
 import { AttachmentClient } from "@/clients/AttachmentClient"
-import { useUnreadStore } from "@/stores/useUnreadStore"
 import type { Attachment } from "@/types/Attachment"
 import type { Message, Reaction } from "@/types/Message"
-
-const unreadStore = useUnreadStore()
 
 
 export const useMessageStore = defineStore("message", {
@@ -348,185 +345,435 @@ export const useMessageStore = defineStore("message", {
       return res
     },
 
-    applyWebSocketEvent(event: any) {
-      if (!event) return
+    onSyncResult(
+      event: any
+    ) {
 
-      console.log("WebSocket event received:", event)
+      const syncMessages =
+        event.messages ?? []
 
-      const eventType = event.event || event.action
-      const payload = event.message || event
+      for (
+        const item of syncMessages
+      ) {
 
-      // --- 追加: 再接続時の差分同期結果（sync_result）のハンドリング ---
-      if (eventType === "sync_result") {
-        const syncMessages = event.messages || payload.messages || []
-        console.log("WebSocket sync_result received:", syncMessages)
+        const m =
+          item.message
 
-        for (const item of syncMessages) {
-          const m = item.message
-          if (!m || !m.id) continue
-
-          const exists = this.messages.some(msg => msg.id === m.id)
-
-          // リアクションデータの整形
-          const reactions: Reaction[] = (item.reactions || []).map((r: any) => ({
-            emoji: r.emoji || r.reactionType,
-            users: r.users || []
-          }))
-
-          if (!exists) {
-            this.messages.push({
-              id: m.id,
-              channelId: Number(m.channelId ?? m.channel_id),
-              userId: Number(m.userId ?? m.user_id),
-              replyToMessageId: Number(m.replyToMessageId ?? m.reply_to_message_id) || null,
-              requestId: m.requestId ?? m.request_id ?? '',
-              content: m.content,
-              mentionedUserIds:
-                m.mentionedUserIds ??
-                m.mentioned_user_ids ??
-                [],
-              status: m.status ?? 0,
-              createdAt: m.createdAt ?? m.created_at,
-              updatedAt: m.updatedAt ?? m.updated_at ?? null,
-              reactions: reactions,
-              attachments: [],
-              readUsers: m.readUsers ?? m.read_users ?? []
-            })
-          }
+        if (
+          !m ||
+          !m.id
+        ) {
+          continue
         }
+
+        const exists =
+          this.messages.some(
+            msg =>
+              msg.id === m.id
+          )
+
+        if (exists) {
+          continue
+        }
+
+        const reactions =
+          (item.reactions ?? [])
+            .map((r: any) => ({
+              emoji:
+                r.emoji ??
+                r.reactionType,
+
+              users:
+                r.users ?? []
+            }))
+
+        this.messages.push({
+
+          id: m.id,
+
+          channelId:
+            Number(
+              m.channelId
+              ?? m.channel_id
+            ),
+
+          userId:
+            Number(
+              m.userId
+              ?? m.user_id
+            ),
+
+          replyToMessageId:
+            Number(
+              m.replyToMessageId
+              ?? m.reply_to_message_id
+            ) || null,
+
+          requestId:
+            m.requestId
+            ?? m.request_id
+            ?? "",
+
+          content:
+            m.content,
+
+          mentionedUserIds:
+            m.mentionedUserIds
+            ??
+            m.mentioned_user_ids
+            ??
+            [],
+
+          status:
+            m.status ?? 0,
+
+          createdAt:
+            m.createdAt
+            ?? m.created_at,
+
+          updatedAt:
+            m.updatedAt
+            ?? m.updated_at
+            ?? null,
+
+          reactions,
+
+          attachments: [],
+
+          readUsers:
+            m.readUsers
+            ??
+            m.read_users
+            ??
+            []
+
+        })
+
+      }
+
+    },
+
+    onMessageCreated(
+      event: any
+    ) {
+
+      const payload =
+        event.message ??
+        event
+
+      const m =
+        payload.message
+        ??
+        payload
+
+      if (
+        !m ||
+        !m.id
+      ) {
         return
       }
 
-      if (eventType === "message_created" || event.action === "message_created") {
-        const m = payload && payload.message ? payload.message : (event.message || payload || event)
-        if (!m || !m.id) return
+      const id =
+        Number(m.id)
 
-        const id = Number(m.id)
-        const channelId = Number(m.channelId ?? m.channel_id ?? event.channelId)
-        const userId = Number(m.userId ?? m.user_id ?? event.userId)
-        const content = m.content
-
-        // IDによる標準の重複チェック
-        let exists = this.messages.some(msg => msg.id === id)
-
-        // 自分が送信した直後のWebSocketイベントの場合、
-        // タイミングのズレでIDチェックをすり抜けることがあるため、内容と時間（3秒以内）で厳格に検知する
-        if (!exists) {
-          const now = new Date(m.createdAt ?? m.created_at ?? new Date()).getTime()
-          
-          exists = this.messages.some(msg => {
-            const msgTime = new Date(msg.createdAt).getTime()
-            return msg.channelId === channelId &&
-                   msg.userId === userId &&
-                   msg.content === content &&
-                   Math.abs(now - msgTime) < 3000 // 3秒以内の同一内容の投稿は同一とみなす
-          })
-        }
-
-        // 完全に新しいメッセージ（他人の投稿など）である場合のみ、配列の先頭に追加する
-        if (!exists) {
-          this.messages.unshift({
-            id: id,
-            channelId: channelId,
-            userId: userId,
-            replyToMessageId: (m.replyToMessageId ?? m.reply_to_message_id)
-              ? Number(m.replyToMessageId ?? m.reply_to_message_id)
-              : null,
-            requestId: m.requestId ?? m.request_id ?? '',
-            content: content,
-            mentionedUserIds: (m.mentionedUserIds ?? m.mentioned_user_ids ?? []).map((uid: any) => Number(uid)),
-            status: m.status ?? 0,
-            createdAt: m.createdAt ?? m.created_at ?? new Date().toISOString(),
-            updatedAt: m.updatedAt ?? m.updated_at ?? null,
-            reactions: [],
-            attachments: []
-          })
-          
-        }
-      }
-
-
-      if (eventType === "message_updated" || event.action === "message_updated") {
-        const targetId = payload.id ?? event.id
-        const target = this.messages.find(m => m.id === targetId)
-        if (target) {
-          if (payload.content !== undefined) target.content = payload.content
-          if (payload.status !== undefined) target.status = payload.status
-          target.updatedAt = payload.updatedAt ?? event.updatedAt ?? payload.updated_at ?? new Date().toISOString()
-        }
-      }
-
-      if (eventType === "message_deleted" || event.action === "message_deleted") {
-        const targetId = payload.id ?? event.id
-        const target = this.messages.find(m => m.id === targetId)
-        if (target) {
-          target.status = 2
-          if (payload.updatedAt || event.updatedAt || payload.updated_at) {
-            target.updatedAt = payload.updatedAt ?? event.updatedAt ?? payload.updated_at
-          }
-        }
-      }
-
-      if (eventType === "reaction_added" || eventType === "reaction_removed") {
-        const messageId = payload.messageId ?? payload.message_id ?? event.message_id
-        const emoji = payload.reactionType ?? payload.reaction_type ?? payload.emoji ?? event.reaction_type ?? event.emoji
-        const userId = payload.userId ?? payload.user_id ?? event.user_id
-
-        if (messageId !== undefined && emoji && userId !== undefined) {
-          const actionType = eventType === "reaction_added" ? "add" : "remove"
-          this.updateLocalReaction(Number(messageId), String(emoji), Number(userId), actionType)
-        }
-      }
-
-      if (eventType === "attachment_added") {
-        const att = event.attachment
-        if (!att || !att.id) return
-
-        console.log("WebSocket attachment_added received:", att)
-
-        const targetMsg = this.messages.find(m => m.id === Number(att.message_id))
-        if (!targetMsg) return
-
-        if (!targetMsg.attachments) {
-          targetMsg.attachments = []
-        }
-
-        // --- DTO 変換統一 ---
-        const normalized = this.normalizeAttachment(att)
-
-        targetMsg.attachments.push(normalized)
-
-        
-
-        // --- Pinia 再描画保証 ---
-        targetMsg.attachments = [...targetMsg.attachments]
-        this.messages = [...this.messages]
-      }
-
-      if (eventType === "attachment_removed") {
-        const msgId = Number(event.message_id)
-        const attId = event.attachment_id
-
-        const targetMsg = this.messages.find(m => m.id === msgId)
-        if (!targetMsg || !targetMsg.attachments) return
-
-        targetMsg.attachments = targetMsg.attachments.filter(a => a.id !== attId)
-
-        // --- 再描画保証 ---
-        targetMsg.attachments = [...targetMsg.attachments]
-        this.messages = [...this.messages]
-      }
-
-      if (eventType === "unread_count_updated") {
-        unreadStore.updateUnreadInfo(
-          payload.channel_id,
-          payload.unread_count,
-          payload.has_mention,
-          payload.has_reply
-
+      const channelId =
+        Number(
+          m.channelId
+          ?? m.channel_id
+          ?? event.channelId
         )
+
+      const userId =
+        Number(
+          m.userId
+          ?? m.user_id
+          ?? event.userId
+        )
+
+      let exists =
+        this.messages.some(
+          msg =>
+            msg.id === id
+        )
+
+      if (!exists) {
+
+        const now =
+          new Date(
+            m.createdAt
+            ?? m.created_at
+            ?? new Date()
+          ).getTime()
+
+        exists =
+          this.messages.some(
+            msg => {
+
+              const msgTime =
+                new Date(
+                  msg.createdAt
+                ).getTime()
+
+              return (
+                msg.channelId === channelId
+                &&
+                msg.userId === userId
+                &&
+                msg.content === m.content
+                &&
+                Math.abs(
+                  now - msgTime
+                ) < 3000
+              )
+
+            }
+          )
+
       }
 
+      if (exists) {
+        return
+      }
+
+      this.messages.unshift({
+
+        id,
+
+        channelId,
+
+        userId,
+
+        replyToMessageId:
+          Number(
+            m.replyToMessageId
+            ?? m.reply_to_message_id
+          ) || null,
+
+        requestId:
+          m.requestId
+          ?? m.request_id
+          ?? "",
+
+        content:
+          m.content,
+
+        mentionedUserIds:
+          (
+            m.mentionedUserIds
+            ??
+            m.mentioned_user_ids
+            ??
+            []
+          ).map(
+            (id: any) =>
+              Number(id)
+          ),
+
+        status:
+          m.status ?? 0,
+
+        createdAt:
+          m.createdAt
+          ?? m.created_at
+          ?? new Date().toISOString(),
+
+        updatedAt:
+          m.updatedAt
+          ?? m.updated_at
+          ?? null,
+
+        reactions: [],
+
+        attachments: []
+
+      })
+
+    },
+
+    onMessageUpdated(
+      event: any
+    ) {
+
+      const payload =
+        event.message ??
+        event
+
+      const targetId =
+        payload.id
+        ?? event.id
+
+      const target =
+        this.messages.find(
+          m =>
+            m.id === targetId
+        )
+
+      if (!target) {
+        return
+      }
+
+      if (
+        payload.content !== undefined
+      ) {
+
+        target.content =
+          payload.content
+
+      }
+
+      if (
+        payload.status !== undefined
+      ) {
+
+        target.status =
+          payload.status
+
+      }
+
+      target.updatedAt =
+        payload.updatedAt
+        ??
+        payload.updated_at
+        ??
+        new Date().toISOString()
+
+    },
+
+    onMessageDeleted(
+      event: any
+    ) {
+
+      const payload =
+        event.message ??
+        event
+
+      const targetId =
+        payload.id
+        ?? event.id
+
+      const target =
+        this.messages.find(
+          m =>
+            m.id === targetId
+        )
+
+      if (!target) {
+        return
+      }
+
+      target.status = 2
+
+    },
+
+    onReactionAdded(
+      event: any
+    ) {
+
+      this.applyReactionEvent(
+        event,
+        "add"
+      )
+
+    },
+
+    onReactionRemoved(
+      event: any
+    ) {
+
+      this.applyReactionEvent(
+        event,
+        "remove"
+      )
+
+    },
+
+    applyReactionEvent(
+      event: any,
+      action:
+        "add"
+        | "remove"
+    ) {
+
+      const payload =
+        event.message ??
+        event
+
+      const messageId =
+        payload.messageId
+        ??
+        payload.message_id
+
+      const emoji =
+        payload.reactionType
+        ??
+        payload.reaction_type
+        ??
+        payload.emoji
+
+      const userId =
+        payload.userId
+        ??
+        payload.user_id
+
+      if (
+        messageId == null ||
+        emoji == null ||
+        userId == null
+      ) {
+        return
+      }
+
+      this.updateLocalReaction(
+
+        Number(messageId),
+
+        String(emoji),
+
+        Number(userId),
+
+        action
+
+      )
+
+    },
+
+    onAttachmentAdded(event: any){
+      const att = event.attachment
+      if (!att || !att.id) return
+
+      console.log("WebSocket attachment_added received:", att)
+
+      const targetMsg = this.messages.find(m => m.id === Number(att.message_id))
+      if (!targetMsg) return
+
+      if (!targetMsg.attachments) {
+        targetMsg.attachments = []
+      }
+
+      // --- DTO 変換統一 ---
+      const normalized = this.normalizeAttachment(att)
+
+      targetMsg.attachments.push(normalized)
+
+      
+
+      // --- Pinia 再描画保証 ---
+      targetMsg.attachments = [...targetMsg.attachments]
+      this.messages = [...this.messages]
+    },
+
+    onAttachmentRemoved(event: any){
+      const msgId = Number(event.message_id)
+      const attId = event.attachment_id
+
+      const targetMsg = this.messages.find(m => m.id === msgId)
+      if (!targetMsg || !targetMsg.attachments) return
+
+      targetMsg.attachments = targetMsg.attachments.filter(a => a.id !== attId)
+
+      // --- 再描画保証 ---
+      targetMsg.attachments = [...targetMsg.attachments]
+      this.messages = [...this.messages]
     }
   }
 })

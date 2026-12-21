@@ -91,32 +91,15 @@
       </div>
     </div>
   </div>
-  <AlertDialog
-    :visible="visible"
-    :title="title"
-    :message="message"
-    :type="type"
-    @confirm="confirm"
-    @cancel="cancel"
-  />
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/useAuthStore'
 import { useMessageTemplateStore } from '@/stores/useMessageTemplateStore'
-import AlertDialog from "@/components/AlertDialog.vue"
 import { useAlertDialog } from "@/composables/useAlertDialog"
 
 const {
-  visible,
-  title,
-  message,
-  type,
-  confirm,
-  cancel,
-  //showSuccess,
-  //showWarning,
   showError
 } = useAlertDialog()
 

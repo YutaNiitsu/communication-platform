@@ -106,8 +106,7 @@ const {
   type,
   confirm,
   cancel,
-  showSuccess,
-  //showWarning,
+  showInfo,
   showError
 } = useAlertDialog()
 
@@ -151,10 +150,10 @@ const handleSubmit = async () => {
   try {
     if (isEditMode.value) {
       await userStore.updateUser(Number(userId.value), form.value)
-      showSuccess("ユーザー更新に成功しました", "ユーザーを更新しました。")
+      await showInfo("ユーザー更新に成功しました", "ユーザーを更新しました。")
     } else {
       await userStore.createUser(form.value)
-      showSuccess("ユーザー登録に成功しました", "ユーザーを登録しました。")
+      await showInfo("ユーザー登録に成功しました", "ユーザーを登録しました。")
     }
     router.push('/users')
   } catch (error) {

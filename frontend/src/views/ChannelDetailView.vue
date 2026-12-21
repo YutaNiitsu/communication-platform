@@ -468,8 +468,9 @@ const {
   type,
   confirm,
   cancel,
-  showSuccess,
-  showWarning,
+  showInfo: notifyInfo,
+  showConfirm,
+  showWarn,
   showError
 } = useAlertDialog()
 
@@ -590,7 +591,7 @@ const {
   authStore,
   unreadStore,
   configStore,
-  showWarning
+  showWarning: showWarn
 
 })
 
@@ -807,7 +808,7 @@ async function submitMessage() {
       configStore.config!.storage.deleteThresholdPercent
     ) {
       await showError(
-        "ストレージ使用率警告",
+        "ストレージ容量エラー",
         "ストレージ使用率が上限に達しているため添付ファイルをアップロードできません。"
       )
       return
@@ -817,7 +818,7 @@ async function submitMessage() {
       usage.usagePercent >=
       configStore.config!.storage.warnThresholdPercent
     ) {
-      const result = await showWarning(
+      const result = await showWarn(
         "ストレージ使用率警告",
         `ストレージ使用率が${usage.usagePercent}%です。
       このままアップロードしますか？`
@@ -871,7 +872,7 @@ async function submitMessage() {
 }
 
 async function deleteMessage(id: number) {
-  const result = await showWarning(
+  const result = await showConfirm(
     "メッセージ削除確認",
     "本当にこのメッセージを削除しますか？"
   )
@@ -880,7 +881,7 @@ async function deleteMessage(id: number) {
 }
 
 async function leaveChannel() {
-  const result = await showWarning(
+  const result = await showConfirm(
     "チャンネル退出確認",
     "このチャンネルから退出しますか？"
   )
@@ -892,7 +893,7 @@ async function leaveChannel() {
 
   try {
     await memberStore.leaveChannel(channelId.value, authStore.user.userId)
-    showSuccess("チャンネル退出", "チャンネルから退出しました。")
+    await notifyInfo("チャンネル退出", "チャンネルから退出しました。")
     router.push("/home")
   } catch (e: any) {
     showError("チャンネル退出", e.response?.data?.message || "チャンネルからの退出に失敗しました。")
@@ -900,14 +901,14 @@ async function leaveChannel() {
 }
 
 async function deleteChannel() {
-  const result = await showWarning(
+  const result = await showConfirm(
     "チャンネル削除確認",
     "本当にこのチャンネルを削除しますか？"
   )
   if (!result) return
   try {
     await channelStore.deleteChannel(channelId.value)
-    showSuccess("チャンネル削除", "チャンネルを削除しました。")
+    await notifyInfo("チャンネル削除", "チャンネルを削除しました。")
     router.push("/home")
   } catch (e: any) {
     showError("チャンネル削除", e.response?.data?.message || "チャンネルの削除に失敗しました。")
@@ -929,7 +930,7 @@ async function archiveChannel() {
   const actionText = isArchived ? 'アーカイブ解除' : 'アーカイブ化'
   const nextStatus = isArchived ? 0 : 1
 
-  const result = await showWarning(
+  const result = await showConfirm(
     "チャンネルアーカイブ確認",
     `このチャンネルを${actionText}しますか？`
   )
@@ -938,7 +939,7 @@ async function archiveChannel() {
   try {
     // 💡 リクエストを送信
     await channelStore.editChannel(Number(channelId.value), currentCh.name, nextStatus)
-    showSuccess("チャンネルアーカイブ", `チャンネルを${actionText}しました。`)
+    await notifyInfo("チャンネルアーカイブ", `チャンネルを${actionText}しました。`)
     router.push("/home")
   } catch (e: any) {
     console.error("アーカイブエラー詳細:", e.response?.data)

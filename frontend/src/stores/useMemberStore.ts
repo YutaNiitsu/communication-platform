@@ -47,15 +47,61 @@ export const useMemberStore = defineStore("member", {
       await this.fetchMembers(channelId)
     },
 
-    async applyWebSocketEvent(event: any) {
-      if (event.event === "channel_joined" || event.event === "channel_left") {
-        const eventChannelId = event.channelId ?? event.channel_id
-        const channelStore = useChannelStore()
+    async onChannelJoined(
+      event: any
+    ) {
 
-        if (channelStore.currentChannel?.id === eventChannelId) {
-          await this.fetchMembers(eventChannelId)
-        }
+      const eventChannelId =
+        Number(
+          event.channelId
+          ??
+          event.channel_id
+        )
+
+      const channelStore =
+        useChannelStore()
+
+      if (
+        channelStore
+          .currentChannel?.id
+        !== eventChannelId
+      ) {
+        return
       }
+
+      await this.fetchMembers(
+        eventChannelId
+      )
+
+    },
+
+    async onChannelLeft(
+      event: any
+    ) {
+
+      const eventChannelId =
+        Number(
+          event.channelId
+          ??
+          event.channel_id
+        )
+
+      const channelStore =
+        useChannelStore()
+
+      if (
+        channelStore
+          .currentChannel?.id
+        !== eventChannelId
+      ) {
+        return
+      }
+
+      await this.fetchMembers(
+        eventChannelId
+      )
+
     }
+
   }
 })

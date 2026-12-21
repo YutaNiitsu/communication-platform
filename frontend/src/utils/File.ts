@@ -2,9 +2,8 @@ import type { Attachment } from "@/types/Attachment"
 import { useMessageStore } from "@/stores/useMessageStore"
 import { useAlertDialog } from "@/composables/useAlertDialog"
 
-const messageStore = useMessageStore()
 const alertDialog = useAlertDialog()
-const { showSuccess, showWarning, showError } = alertDialog
+const { showInfo, showConfirm, showError } = alertDialog
 const API_BASE = import.meta.env.VITE_API_BASE_URL
 
 export function downloadFile(att: Attachment) {
@@ -19,7 +18,7 @@ export async function deleteFile(
 ) {
 
   const result =
-    await showWarning(
+    await showConfirm(
       "ファイル削除",
       `本当に「${att.originalFileName}」を削除しますか？`
     )
@@ -30,10 +29,10 @@ export async function deleteFile(
 
   try {
 
-    await messageStore
+    await useMessageStore()
       .deleteAttachment(att.id)
 
-    await showSuccess(
+    await showInfo(
       "ファイル削除成功",
       `「${att.originalFileName}」を削除しました。`
     )

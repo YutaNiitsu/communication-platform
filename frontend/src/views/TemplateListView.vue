@@ -110,8 +110,8 @@ const {
   type,
   confirm,
   cancel,
-  showSuccess,
-  showWarning,
+  showInfo,
+  showConfirm,
   showError
 } = useAlertDialog()
 
@@ -211,11 +211,11 @@ async function handleSaveTemplate(data: any) {
 }
 
 async function deleteTemplate(id: number) {
-  const result = await showWarning("テンプレート削除", 'このテンプレートを削除しますか？')
-  if (!result) {
+  const result = await showConfirm("テンプレート削除", 'このテンプレートを削除しますか？')
+  if (result) {
     try {
       await templateStore.deleteTemplate(id)
-      showSuccess("テンプレート削除に成功しました", "テンプレートを削除しました。")
+      showInfo("テンプレート削除に成功しました", "テンプレートを削除しました。")
     } catch (e: any) {
       showError("テンプレート削除エラー", e.response?.data?.message || '削除に失敗しました')
     }

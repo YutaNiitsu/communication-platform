@@ -1,7 +1,6 @@
 // src/services/WebSocketService.ts
 import { useMessageStore } from "@/stores/useMessageStore" 
-import { useChannelStore } from "@/stores/useChannelStore"
-import { useMemberStore } from "@/stores/useMemberStore"
+import { dispatchSocketEvent } from "./socketEventDispatcher"
 
 class WebSocketManager {
   private socket: WebSocket | null = null
@@ -53,16 +52,8 @@ class WebSocketManager {
         const data = JSON.parse(event.data)
         if (data.event === 'pong') return
 
-        console.log("WebSocket受信データ:", data)
-
-        const messageStore = useMessageStore()
-        messageStore.applyWebSocketEvent(data)
-
-        const channelStore = useChannelStore()
-        channelStore.applyWebSocketEvent(data)
-
-        const memberStore = useMemberStore()
-        memberStore.applyWebSocketEvent(data)
+        dispatchSocketEvent(data)
+        
       } catch (e) {
         console.error('WebSocket message parse error:', e)
       }

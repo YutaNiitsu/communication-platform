@@ -9,8 +9,8 @@ export function useAttachmentActions() {
     useMessageStore()
 
   const {
-    showSuccess,
-    showWarning,
+    showInfo,
+    showConfirm,
     showError
   } = useAlertDialog()
 
@@ -20,7 +20,7 @@ export function useAttachmentActions() {
     att: Attachment
   ) {
     const result =
-        await showWarning(
+        await showConfirm(
         "ファイル削除",
         `本当に「${att.originalFileName}」を削除しますか？`
         )
@@ -34,7 +34,7 @@ export function useAttachmentActions() {
         await messageStore
         .deleteAttachment(att.id)
 
-        await showSuccess(
+        await showInfo(
         "ファイル削除成功",
         `「${att.originalFileName}」を削除しました。`
         )
