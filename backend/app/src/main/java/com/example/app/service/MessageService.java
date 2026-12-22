@@ -102,27 +102,15 @@ public class MessageService{
             );
         }
 
+        return new MessageResponseDTO(summarize(messages), hasMore);
+    }
+
+    private List<MessageSummaryDTO> summarize(List<MessageEntity> messages) {
         List<MessageSummaryDTO> messageSummary = new ArrayList<>();
 
         for (MessageEntity m : messages) {
 
-            // --- message DTO ---
-            MessageDTO messageDTO = new MessageDTO(
-                    m.getId(),
-                    m.getChannelId(),
-                    m.getUserId(),
-                    m.getReplyToMessageId(),
-                    m.getRequestId(),
-                    m.getContent(),
-                    m.getStatus(),
-                    messageReadMapper.findReadUsers(
-						channelId,
-						m.getId(),
-                        m.getUserId()
-					),
-                    m.getCreatedAt(),
-                    m.getUpdatedAt()
-            );
+            MessageDTO messageDTO = toResponse(m);
 
             // --- reactions ---
             List<ReactionEntity> reactions = reactionMapper.findByMessageId(m.getId());
@@ -172,7 +160,7 @@ public class MessageService{
             ));
         }
 
-        return new MessageResponseDTO(messageSummary, hasMore);
+        return messageSummary;
     }
 
     // 2. POST /channels/{id}/messages
@@ -483,19 +471,27 @@ public class MessageService{
         return "ok";
     }
 
-    public List<MessageDTO> getReplies(Long messageId) {
+    public List<MessageDTO> getReplies(Long messageId, HttpServletRequest request) {
+        return replyRows(messageId, request).stream().map(this::toResponse).toList();
+    }
+
+    public List<MessageSummaryDTO> replyDetails(Long messageId, HttpServletRequest request) {
+        return summarize(replyRows(messageId, request));
+    }
+
+    private List<MessageEntity> replyRows(Long messageId, HttpServletRequest request) {
          // 親メッセージ存在チェック
-        messageMapper.findById(messageId)
+        var parent = messageMapper.findById(messageId)
             .orElseGet(() -> {
 						appLog.warn("Message not found (message_id={})", messageId);
 						throw new NotFoundException("Message not found");
 					});
 
+        messageReadService.requireMember(messageReadService.user(request),parent.getChannelId());
         // 返信一覧取得
         List<MessageEntity> replies = messageMapper.findByReplyToMessageId(messageId);
 
-        return replies.stream()
-            .map(this::toResponse)
+        return replies.stream().filter(m -> parent.getChannelId().equals(m.getChannelId()))
             .toList();
     }
 

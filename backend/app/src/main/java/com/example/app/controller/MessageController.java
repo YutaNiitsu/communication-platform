@@ -61,9 +61,14 @@ public class MessageController {
         return ResponseEntity.ok(messageService.deleteMessage(messageId, httpRequest));
     }
 
+    @GetMapping("/messages/{id}/replies/details")
+    public List<MessageSummaryDTO> replyDetails(@PathVariable("id") Long id, HttpServletRequest request) {
+        return messageService.replyDetails(id,request);
+    }
+
     @GetMapping("/messages/{id}/replies")
-    public List<MessageDTO> getReplies(@PathVariable Long messageId) {
-        return messageService.getReplies(messageId);
+    public List<MessageDTO> getReplies(@PathVariable("id") Long messageId, HttpServletRequest request) {
+        return messageService.getReplies(messageId, request);
     }
 
     @GetMapping(

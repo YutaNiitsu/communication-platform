@@ -18,6 +18,12 @@ public class MessageReadController {
         return service.states(service.user(request),channelId);
     }
 
+    @GetMapping("/{channelId}/threads/{parent}/read-state")
+    public MessageReadService.ThreadState thread(@PathVariable Long channelId,
+            @PathVariable Long parent,HttpServletRequest request) {
+        return service.thread(service.user(request),channelId,parent);
+    }
+
     @PostMapping({"/{channelId}/read","/{channelId}/views"})
     public State confirm(@PathVariable Long channelId, @RequestBody MessageReadService.Views body,
                          HttpServletRequest request) {

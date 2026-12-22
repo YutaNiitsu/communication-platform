@@ -21,7 +21,7 @@ public class MessageReadService {
 
     public record State(String channelId,String lastReadMessageId,String firstUnreadId,
                         boolean hasUnread,boolean hasMention,boolean hasReply,String version) {}
-    public record Views(String requestId,List<String> viewedIds,String baseVersion) {}
+    public record Views(String requestId,List<String> viewedIds,String baseVersion,Long threadId) {}
 
     public long user(HttpServletRequest request) {
         return auth.getUserFromToken(auth.getTokenFromCookie(request)).getId();
@@ -60,6 +60,30 @@ public class MessageReadService {
         return state;
     }
 
+    // A thread prefix is represented by the channel watermark plus uncompacted
+    // message_views. Compaction cannot cross any other thread's unread gap.
+    public record ThreadState(String version,List<String> unreadIds) {}
+
+    private List<String> pending(long u,long c,long parent,int limit) {
+        return db.queryForList("""
+            select m.id::text from messages m
+            join message_reads r on r.channel_id=m.channel_id and r.user_id=?
+            where m.channel_id=? and m.reply_to_message_id=? and m.status<>2
+              and m.user_id<>r.user_id and m.display_seq>r.last_read_seq
+              and not exists(select from message_views v where v.user_id=r.user_id
+                 and v.channel_id=r.channel_id and v.message_id=m.id)
+            order by m.display_seq limit ?
+            """,String.class,u,c,parent,limit);
+    }
+
+    @Transactional(readOnly=true,isolation=org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ThreadState thread(long u,long c,long parent) {
+        requireMember(u,c);
+        String version=db.queryForObject(
+            "select version::text from message_reads where user_id=? and channel_id=?",String.class,u,c);
+        return new ThreadState(version,pending(u,c,parent,Integer.MAX_VALUE));
+    }
+
     // The unique key and the prefix check also cover retries after compaction.
     @Transactional
     public State confirm(long u,long c,Views body) {
@@ -71,13 +95,15 @@ public class MessageReadService {
         long pos=db.queryForObject("""
             select last_read_seq from message_reads where user_id=? and channel_id=? for update
             """,Long.class,u,c);
+        if(body.threadId()!=null && !pending(u,c,body.threadId(),body.viewedIds().size()).equals(body.viewedIds()))
+            throw new ConflictException("Reload thread position");
         int added=0;
         for(String raw:new HashSet<>(body.viewedIds())){
             long id;
             try { id=Long.parseLong(raw); }
             catch(NumberFormatException e){ throw new BadRequestException("Invalid ID"); }
-            var authors=db.queryForList("select user_id from messages where id=? and channel_id=? and status<>2",
-                Long.class,id,c);
+            var authors=db.queryForList("select user_id from messages where id=? and channel_id=? and status<>2 and (reply_to_message_id is null or reply_to_message_id=?::bigint)",
+                Long.class,id,c,body.threadId());
             if(authors.isEmpty()) throw new ConflictException("Refresh messages");
             if(id>pos && authors.get(0)!=u)
                 added+=db.update("insert into message_views values(?,?,?) on conflict do nothing",u,c,id);

@@ -81,6 +81,7 @@ export function useChannelThread({
             Number(parentId)
         )
 
+        .sort((a:any,b:any)=>Number(a.id)-Number(b.id))
         .map(
           (m: any) => {
 

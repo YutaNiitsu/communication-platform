@@ -1,31 +1,37 @@
 import {active} from '@/stores/useUnreadStore'
 
 export class Exposure {
-  private since=new Map<number,number>()
-  private seen=new Set<number>()
+  private since:number|undefined
+  private seen:[number,number][]=[]
   private layout=''
-  pause(){ this.since.clear() }
+  private range=''
+  pause(){ this.since=undefined }
   sample(now:number, top:number, height:number, viewport:number, revision:string){
     if(height<=0 || viewport<=0){this.pause();return false}
     const key=[height,viewport,revision].join(':')
-    if(key!==this.layout){this.layout=key;this.pause();this.seen.clear()}
-    const size=height>viewport ? viewport/2 : height
-    const count=Math.ceil(height/size)
-    for(let i=0;i<count;i++){
-      if(this.seen.has(i)) continue
-      if(top+i*size<0 || top+Math.min(height,(i+1)*size)>viewport){
-        this.since.delete(i)
-        continue
-      }
-      const start=this.since.get(i)??now
-      this.since.set(i,start)
-      if(now-start>=500) this.seen.add(i)
+    if(key!==this.layout){this.layout=key;this.pause();this.seen=[]}
+    const start=Math.max(0,-top), end=Math.min(height,viewport-top)
+    if(end<=start || (height<=viewport && (start>0 || end<height))){
+      this.pause()
+      return false
     }
-    return this.seen.size===count
+    const range=start+':'+end
+    if(this.range!==range){this.pause();this.range=range}
+    this.since??=now
+    if(now-this.since<500)return false
+    // Merge only fully exposed intervals. Never bridge an unseen gap.
+    let lo=start, hi=end
+    this.seen=this.seen.filter(([a,b])=>{
+      if(b<lo || a>hi)return true
+      lo=Math.min(lo,a);hi=Math.max(hi,b)
+      return false
+    })
+    this.seen.push([lo,hi])
+    return lo===0 && hi===height
   }
 }
 
-export function track(root:HTMLElement,confirm:(id:string)=>void){
+export function track(root:HTMLElement,confirm:(id:string)=>void, thread=false){
   const visible=new Set<HTMLElement>()
   const pending=new Map<string,Exposure>()
   const done=new Set<string>()
@@ -55,7 +61,7 @@ export function track(root:HTMLElement,confirm:(id:string)=>void){
   function tick(now:number){
     if(stopped)return
     frame=requestAnimationFrame(tick)
-    if(!active()||!root.isConnected){pause();return}
+    if(!active()||!root.isConnected){suspend();return}
     const layout=[root.scrollTop,root.clientWidth,root.clientHeight,root.scrollHeight].join(':')
     if(layout!==last){last=layout;pause();return}
     if(++stable<2)return
@@ -82,15 +88,19 @@ export function track(root:HTMLElement,confirm:(id:string)=>void){
   }
   const mutations=new MutationObserver(refresh)
   mutations.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['data-view-id']})
-  window.addEventListener('blur',pause)
-  document.addEventListener('visibilitychange',pause)
+  function suspend(){
+    pause()
+    if(thread)pending.clear()
+  }
+  window.addEventListener('blur',suspend)
+  document.addEventListener('visibilitychange',suspend)
   root.addEventListener('scroll',pause)
   refresh()
   frame=requestAnimationFrame(tick)
   return ()=>{
     stopped=true;cancelAnimationFrame(frame);io.disconnect();mutations.disconnect()
-    window.removeEventListener('blur',pause)
-    document.removeEventListener('visibilitychange',pause)
+    window.removeEventListener('blur',suspend)
+    document.removeEventListener('visibilitychange',suspend)
     root.removeEventListener('scroll',pause)
   }
 }

@@ -6,7 +6,7 @@
       <button class="thread-close-btn" @click="$emit('close')">閉じる</button>
     </div>
 
-    <div class="thread-sidebar__content">
+    <div ref="replyList" class="thread-sidebar__content">
       <div class="thread-parent-message">
         <div class="message__avatar" :style="{ backgroundColor: getUserColor(activeThreadMessage.userId) }">
           {{ activeThreadMessage.username.charAt(0).toUpperCase() }}
@@ -23,10 +23,13 @@
       <hr class="thread-divider" />
 
       <!-- スレッド返信一覧（ChannelMessageItem を活用し、返信ボタンのみ非表示に設定） -->
-      <ul ref="replyList" class="thread-reply-list channel-detail__message-list">
+      <p v-if="failed" role="alert">返信の同期に失敗しました。<button @click="retry">再試行</button></p>
+      <p v-else-if="!ready">返信を取得中…</p>
+      <p v-if="ready && !threadReplies.length">返信はありません</p>
+      <ul v-if="ready" class="thread-reply-list channel-detail__message-list">
+        <template v-for="reply in threadReplies" :key="reply.id">
+        <li v-if="String(reply.id)===first" class="thread-boundary">ここから未読</li>
         <ChannelMessageItem
-          v-for="reply in threadReplies"
-          :key="reply.id"
           :channel="channel"
           :message="reply"
           :current-user-id="authStore.user?.userId"
@@ -49,9 +52,12 @@
           @content-mouseover="(e) => $emit('content-mouseover', e)"
           @content-mouseout="(e) => $emit('content-mouseout', e)"
         />
+        </template>
       </ul>
     </div>
 
+    <button v-if="ready && threadReplies.length" class="latest" @click="latest">最新へ移動 ↓</button>
+    <button v-if="ready && failed" @click="retry">既読状態を再同期</button>
     <!-- スレッド返信フォーム -->
     <form @submit.prevent="handleSubmit" class="thread-reply__form">
       <div class="message-input-wrapper">
@@ -106,15 +112,8 @@ import { getUserColor } from "@/utils/Color"
 import ChannelMessageItem from "@/components/ChannelMessageItem.vue"
 import { useAuthStore } from "@/stores/useAuthStore"
 
-import {track} from '@/services/readTracking'
-import {useUnreadStore} from '@/stores/useUnreadStore'
+import {useThreadRead} from '@/composables/useThreadRead'
 const replyList=ref<HTMLElement>()
-const unread=useUnreadStore()
-let stopTracking:(()=>void)|undefined
-onMounted(()=>{
-  if(replyList.value) stopTracking=track(replyList.value,id=>unread.enqueue(props.channel.id,id))
-})
-onUnmounted(()=>stopTracking?.())
 const authStore = useAuthStore()
 
 const props = defineProps<{
@@ -128,6 +127,8 @@ const props = defineProps<{
   members: any[]
   channel: any
 }>()
+
+const {ready,failed,first,latest,retry}=useThreadRead(replyList,Number(props.channel.id),Number(props.activeThreadMessage.id))
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -212,3 +213,8 @@ function renderFormattedContent(content: string) {
   return content.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 </script>
+<style scoped>
+.thread-reply-list {overflow:visible !important}
+.thread-boundary {list-style:none;text-align:center;border-top:2px solid currentColor;font-weight:600}
+.latest {align-self:flex-end;margin:4px 16px;padding:6px 12px;cursor:pointer}
+</style>

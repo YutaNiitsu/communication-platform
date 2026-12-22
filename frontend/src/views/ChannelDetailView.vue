@@ -327,6 +327,7 @@
 
     <!-- 右側：スレッド返信ペイン（ChannelMessageItem 用のプロパティとイベントを統合） -->
     <ChannelThreadSidebar
+      :key="channelId+'-'+activeThreadMessage.id"
       v-if="activeThreadMessage && channel && channel.status === 0"
       :active-thread-message="activeThreadMessage"
       :thread-replies="threadReplies"
