@@ -98,6 +98,10 @@ public class WebSocketEventPublisher {
     // 2. sendToChannel（チャンネル購読者の全セッションへ送信）
     // ------------------------------
     private void sendToChannel(Long channelId, Object payload) {
+        sendToAudience(sessionRegistry.getUsersSubscribedTo(channelId),payload);
+    }
+
+    private void sendToAudience(java.util.Set<Long> recipients,Object payload) {
 
         String json;
         try {
@@ -108,7 +112,7 @@ public class WebSocketEventPublisher {
             return; // 処理中断
         }
 
-        for (Long userId : sessionRegistry.getUsersSubscribedTo(channelId)) {
+        for (Long userId : recipients) {
             for (WebSocketSession session : sessionRegistry.getSessions(userId)) {
                 try {
                     if (session == null) {
@@ -150,12 +154,14 @@ public class WebSocketEventPublisher {
     // ------------------------------
 
     public void sendMessageCreated(Long channelId, Map<String, Object> message) {
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("event", "message_created");
-        payload.put("channel_id", channelId);
-        payload.put("message", message);
+        sendMessageCreated(channelId,message,List.of());
+    }
 
-        sendToChannel(channelId, payload);
+    public void sendMessageCreated(Long channelId, Map<String,Object> message, List<Long> direct) {
+        // One subscription snapshot prevents both missed deliveries and double sends on tab changes.
+        var recipients=new java.util.HashSet<>(sessionRegistry.getUsersSubscribedTo(channelId));
+        recipients.addAll(direct);
+        sendToAudience(recipients,Map.of("event","message_created","channel_id",channelId,"message",message));
     }
 
     public void sendMessageUpdated(Long channelId, Map<String, Object> message) {

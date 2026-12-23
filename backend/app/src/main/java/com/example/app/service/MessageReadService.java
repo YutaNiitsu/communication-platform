@@ -43,6 +43,38 @@ public class MessageReadService {
         return rows;
     }
 
+    public record Notice(long recipient, String channelName, String authorName,
+                         long author, Long parent, Long parentAuthor, boolean mentioned) {}
+
+    // Verify the signed-in account, current membership and both message IDs in one snapshot.
+    public Notice notice(long u,long c,long id) {
+        requireMember(u,c);
+        return db.query("""
+            select ch.name, a.username, m.user_id, p.id as parent, p.user_id as owner_id,
+              exists(select from message_mentions t where t.message_id=m.id and t.mentioned_user_id=?) as mentioned
+            from messages m join users a on a.id=m.user_id
+            join channels ch on ch.id=m.channel_id and ch.status=0
+            join channel_members cm on cm.channel_id=ch.id and cm.user_id=?
+            left join messages p on p.channel_id=m.channel_id and p.id=m.reply_to_message_id and p.status<>2
+            where m.channel_id=? and m.id=? and m.status<>2 and m.user_id<>?
+              and (m.reply_to_message_id is null or p.id is not null)
+            """,(r,i)-> new Notice(u,r.getString("name"),r.getString("username"),
+                r.getLong("user_id"),r.getObject("parent",Long.class),r.getObject("owner_id",Long.class),
+                r.getBoolean("mentioned")),u,u,c,id,u).stream().findFirst()
+                .orElseThrow(()->new NotFoundException("Message unavailable"));
+    }
+
+    public List<Long> directRecipients(long c,long id) {
+        return db.queryForList("""
+            select cm.user_id from messages m join channel_members cm on cm.channel_id=m.channel_id
+            join channels ch on ch.id=cm.channel_id and ch.status=0
+            left join messages p on p.id=m.reply_to_message_id and p.channel_id=m.channel_id and p.status<>2
+            where m.id=? and m.channel_id=? and m.status<>2 and m.user_id<>cm.user_id
+              and (cm.user_id=p.user_id or exists(select from message_mentions t
+                   where t.message_id=m.id and t.mentioned_user_id=cm.user_id))
+            """,Long.class,id,c);
+    }
+
     public void lockChannel(long c) {
         db.queryForObject("select id from channels where id=? for update",Long.class,c);
     }

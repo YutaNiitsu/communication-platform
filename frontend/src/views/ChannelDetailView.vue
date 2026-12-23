@@ -769,17 +769,34 @@ async function reloadMembers() {
   await memberStore.fetchMembers(channelId.value)
 }
 
-watch(() => route.params.id, async (newId) => {
+import {currentMove,land,unavailable} from '@/services/noticeNavigation'
+async function enterChannel(){
+  const ticket=currentMove()
+  if(!ticket || ticket.key!==route.query.notice || ticket.channel!==channelId.value){
+    await loadChannelData(channelId.value)
+    return
+  }
+  await loadChannelData(ticket.channel,false,ticket.parent??ticket.id)
+  if(currentMove()!==ticket)return
+  if(!ready.value || failed.value || authStore.user?.userId!==ticket.user){unavailable();return}
+  if(ticket.parent){
+    const parent=timeline.value.find(m=>m.id===ticket.parent)
+    if(!parent || channel.value?.status!==0){unavailable();return}
+    openThread(parent)
+  }else land(ticket,messageList.value)
+}
+watch([() => route.params.id,()=>route.query.notice], async ([newId],[oldId]) => {
   if (!newId) return
 
   closeThread()
 
-  newMessage.value = ""
-  previousMessage.value = ""
-  selectedMentions.value = []
-  closeMentionMode()
-
-  await loadChannelData(Number(newId))
+  if(newId!==oldId){
+    newMessage.value = ""
+    previousMessage.value = ""
+    selectedMentions.value = []
+    closeMentionMode()
+  }
+  await enterChannel()
 })
 
 watch(() => route.query.highlightMessageId, async (newId) => {
@@ -793,7 +810,7 @@ onMounted(async () => {
     console.warn("テンプレートの取得に失敗しました:", err)
   })
 
-  await loadChannelData(channelId.value)
+  await enterChannel()
   if (route.query.highlightMessageId) {
     await scrollToTargetMessage(Number(route.query.highlightMessageId))
   }

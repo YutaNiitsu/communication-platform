@@ -24,6 +24,14 @@ public class MessageReadController {
         return service.thread(service.user(request),channelId,parent);
     }
 
+    @GetMapping("/{channelId}/messages/{id}/notification-context")
+    public org.springframework.http.ResponseEntity<MessageReadService.Notice> notice(
+            @PathVariable Long channelId, @PathVariable Long id, HttpServletRequest request) {
+        return org.springframework.http.ResponseEntity.ok()
+            .cacheControl(org.springframework.http.CacheControl.noStore())
+            .body(service.notice(service.user(request),channelId,id));
+    }
+
     @PostMapping({"/{channelId}/read","/{channelId}/views"})
     public State confirm(@PathVariable Long channelId, @RequestBody MessageReadService.Views body,
                          HttpServletRequest request) {

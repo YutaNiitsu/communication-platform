@@ -337,7 +337,18 @@ public class MessageService{
         eventData.put("created_at",message.getCreatedAt());
         eventData.put("updated_at","");
 
-        messageReadService.afterCommit(() -> eventPublisher.sendMessageCreated(channelId,eventData));
+        boolean addressed=replyToMessageUserId!=null || !mentionedUserIds.isEmpty();
+        messageReadService.afterCommit(()->{
+            List<Long> direct=List.of();
+            if(addressed) {
+                try {
+                    direct=messageReadService.directRecipients(channelId,message.getId());
+                } catch(RuntimeException failure) {
+                    appLog.warn("Desktop notification delivery skipped for message {}",message.getId());
+                }
+            }
+            eventPublisher.sendMessageCreated(channelId,eventData,direct);
+        });
         messageReadService.changed(channelId,requestUser.getId(),message.getId());
 
         // メッセージ作成ログ

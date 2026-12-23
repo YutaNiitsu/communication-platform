@@ -1,3 +1,4 @@
+import {notifyCreated} from './desktopNotification'
 import {useAuthStore} from '@/stores/useAuthStore'
 // src/services/socketEventDispatcher.ts
 
@@ -106,10 +107,10 @@ export async function dispatchSocketEvent(
 
     case "message_created":
 
-      messageStore
-        .onMessageCreated(
-          event
-        )
+      {
+        const created=messageStore.onMessageCreated(event)
+        if(created)void notifyCreated(created)
+      }
 
       break
 

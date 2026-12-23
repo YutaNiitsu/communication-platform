@@ -1,4 +1,5 @@
 import {computed, nextTick, onMounted, onBeforeUnmount, ref, watch, type Ref} from 'vue'
+import {currentMove,land,unavailable} from '@/services/noticeNavigation'
 import {api} from '@/services/api'
 import {track} from '@/services/readTracking'
 import {threadPrefix} from '@/services/threadPrefix'
@@ -7,6 +8,8 @@ import {MessageReadClient} from '@/clients/MessageReadClient'
 import {useMessageStore} from '@/stores/useMessageStore'
 
 export function useThreadRead(root:Ref<HTMLElement|undefined>, c:number, parent:number) {
+  const ticket=currentMove()
+  const targeted=()=>ticket && currentMove()===ticket && !ticket.arrived && ticket.channel===c && ticket.parent===parent
   const store=useUnreadStore(), messages=useMessageStore()
   const ids=ref<string[]>([]), ready=ref(false), failed=ref(false)
   const first=computed(()=>ids.value[0])
@@ -67,7 +70,8 @@ export function useThreadRead(root:Ref<HTMLElement|undefined>, c:number, parent:
             const el=root.value
             if(!live() || !el)return
             const marker=el.querySelector('.thread-boundary')
-            if(marker)el.scrollTop+=marker.getBoundingClientRect().top-el.getBoundingClientRect().top
+            if(ticket && targeted())land(ticket,el)
+            else if(marker)el.scrollTop+=marker.getBoundingClientRect().top-el.getBoundingClientRect().top
             else if(!first.value)latest()
             stop=track(el,id=>{if(live()){candidates.add(id);void sync()}},true)
           }
@@ -85,6 +89,7 @@ export function useThreadRead(root:Ref<HTMLElement|undefined>, c:number, parent:
       }
     }catch(e:any){
       if(!live())return
+      if(targeted())unavailable()
       refresh=full=true
       if(e.response?.status===403){blocked=true;stop?.();store.forget(c);ready.value=false}
       failed.value=true
@@ -102,11 +107,14 @@ export function useThreadRead(root:Ref<HTMLElement|undefined>, c:number, parent:
   watch(()=>store.offline,offline=>{if(!offline){full=true;retry()}})
   onMounted(()=>{
     window.addEventListener('focus',resume)
+    window.addEventListener('notice-resume',resume)
     document.addEventListener('visibilitychange',resume)
     void sync()
   })
   onBeforeUnmount(()=>{
+    if(targeted())unavailable()
     disposed=true
+    window.removeEventListener('notice-resume',resume)
     stop?.()
     candidates.clear()
     window.removeEventListener('focus',resume)

@@ -49,7 +49,7 @@ export function useChannelMessages({channelId,route,channelStore,messageStore,me
     if(bottom && active())scrollToBottom()
     else news.value=true
   })
-  async function loadChannelData(c:number,latest=false){
+  async function loadChannelData(c:number,latest=false,noticeId?:number){
     const g=++generation
     stop?.()
     ready.value=false;failed.value=false;news.value=false;isLoadingPast.value=false
@@ -64,10 +64,10 @@ export function useChannelMessages({channelId,route,channelStore,messageStore,me
       channelStore.setCurrentChannel(ch)
       await Promise.all([unreadStore.loadUnreadCounts(c),memberStore.fetchMembers(c)])
       if(g!==generation)return
-      let around=latest?undefined:route.query.highlightMessageId||unreadStartMessageId.value
+      let around=noticeId?String(noticeId):latest?undefined:route.query.highlightMessageId||unreadStartMessageId.value
       let page=await messageStore.page(c,undefined,40,around)
       if(g!==generation)return
-      if(around && !page.rows.some((m:any)=>String(m.id)===String(around))){
+      if(!noticeId && around && !page.rows.some((m:any)=>String(m.id)===String(around))){
         await unreadStore.loadUnreadCounts(c)
         if(g!==generation)return
         around=unreadStartMessageId.value
@@ -83,7 +83,8 @@ export function useChannelMessages({channelId,route,channelStore,messageStore,me
       const el=messageList.value
       if(g!==generation||!el)return
       const marker=el.querySelector('.read-divider')
-      if(!latest && route.query.highlightMessageId)await scrollToTargetMessage(route.query.highlightMessageId)
+      if(noticeId)await scrollToTargetMessage(noticeId)
+      else if(!latest && route.query.highlightMessageId)await scrollToTargetMessage(route.query.highlightMessageId)
       else if(!latest && marker)marker.scrollIntoView({block:'start'})
       else el.scrollTop=el.scrollHeight
       if(g!==generation)return
@@ -122,10 +123,12 @@ export function useChannelMessages({channelId,route,channelStore,messageStore,me
   }
   const resume=()=>unreadStore.resume()
   window.addEventListener('focus',resume)
+  window.addEventListener('notice-resume',resume)
   document.addEventListener('visibilitychange',resume)
   onUnmounted(()=>{
     ++generation;stop?.()
     window.removeEventListener('focus',resume)
+    window.removeEventListener('notice-resume',resume)
     document.removeEventListener('visibilitychange',resume)
   })
   return {messageList,isLoadingPast,unreadStartMessageId,loadChannelData,handleScroll,

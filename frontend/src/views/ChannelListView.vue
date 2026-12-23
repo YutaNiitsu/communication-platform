@@ -46,6 +46,12 @@
       </li>
     </ul>
 
+    <div class="notice-setting">
+      <button v-if="noticeState==='default'" @click="requestNotice">デスクトップ通知を有効にする</button>
+      <span v-else-if="noticeState==='granted'">デスクトップ通知 オン</span>
+      <span v-else-if="noticeState==='denied'">通知はブラウザ設定でブロックされています</span>
+      <span v-else>通知には HTTPS と対応ブラウザが必要です</span>
+    </div>
     <!-- 最下部固定のチャンネル作成ボタン -->
     <div class="sidebar__footer">
       <button @click="goCreateChannel" class="sidebar__create-btn">+ チャンネル作成</button>
@@ -59,6 +65,14 @@ import { useRoute, useRouter } from "vue-router"
 import { useChannelStore } from "@/stores/useChannelStore"
 import { useUnreadStore } from "@/stores/useUnreadStore"
 
+import {permission,enable} from '@/services/desktopNotification'
+const noticeState=ref(permission())
+function updateNotice(){noticeState.value=permission()}
+async function requestNotice(){
+  try{noticeState.value=await enable()}catch{updateNotice()}
+}
+onMounted(()=>window.addEventListener('focus',updateNotice))
+onUnmounted(()=>window.removeEventListener('focus',updateNotice))
 const router = useRouter()
 const route = useRoute()
 const channelStore = useChannelStore()
@@ -130,6 +144,7 @@ function toggleArchivedChannels() {
 </script>
 <style scoped>
 .channel-item:has(.read-label){font-weight:700;display:flex;flex-wrap:wrap;padding-right:12px}
+.notice-setting{padding:8px 14px;font-size:12px;line-height:1.5}.notice-setting button{color:inherit;cursor:pointer;border:1px solid currentColor;border-radius:6px;padding:6px 8px}
 .read-label{margin-left:auto;display:flex;align-items:center;gap:5px}
 .read-label i{width:8px;height:8px;border-radius:50%;background:#1D4ED8;box-shadow:0 0 0 2px white}
 .direct i{background:#B91C1C}

@@ -1,7 +1,8 @@
+import {readingPaused} from '@/services/noticeNavigation'
 import {defineStore} from 'pinia'
 import {MessageReadClient as client, type ReadState} from '@/clients/MessageReadClient'
 
-export const active = () => document.visibilityState==='visible' && document.hasFocus()
+export const active = () => !readingPaused() && document.visibilityState==='visible' && document.hasFocus()
 const requestId=()=>Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
 type Batch = {requestId:string, viewedIds:string[],baseVersion:string}
 type Queue = {ids:Set<string>, timer?:number, busy:boolean, batch?:Batch, retries:number, held:boolean}
@@ -49,6 +50,7 @@ export const useUnreadStore = defineStore('unread',{
       rows.forEach(s=>this.apply(s))
     },
     enqueue(c:number,id:string){
+      if(readingPaused())return
       const s=this.states[c]
       if(!s || (s.lastReadMessageId && BigInt(id)<=BigInt(s.lastReadMessageId)))return
       const q=this.queues[c] ??= {ids:new Set<string>(),busy:false,retries:0,held:false}
@@ -56,6 +58,7 @@ export const useUnreadStore = defineStore('unread',{
       this.schedule(c,q.ids.size>=100 ? 0 : 300)
     },
     schedule(c:number,delay=0){
+      if(readingPaused())return
       const q=this.queues[c]
       if(!q || !q.ids.size || q.busy || q.held || this.offline) return
       if(q.timer!==undefined && (delay || q.retries)) return

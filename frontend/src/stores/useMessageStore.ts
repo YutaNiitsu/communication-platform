@@ -496,11 +496,7 @@ export const useMessageStore = defineStore("message", {
             msg.id === id
         )
 
-      if (exists) {
-        return
-      }
-
-      this.messages.unshift({
+      const created:Message={
 
         id,
 
@@ -523,16 +519,8 @@ export const useMessageStore = defineStore("message", {
           m.content,
 
         mentionedUserIds:
-          (
-            m.mentionedUserIds
-            ??
-            m.mentioned_user_ids
-            ??
-            []
-          ).map(
-            (id: any) =>
-              Number(id)
-          ),
+          Array.isArray(m.mentionedUserIds??m.mentioned_user_ids)
+            ? (m.mentionedUserIds??m.mentioned_user_ids).map(Number) : [],
 
         status:
           m.status ?? 0,
@@ -551,8 +539,9 @@ export const useMessageStore = defineStore("message", {
 
         attachments: []
 
-      })
-
+      }
+      if(!exists)this.messages.unshift(created)
+      return created
     },
 
     onMessageUpdated(
